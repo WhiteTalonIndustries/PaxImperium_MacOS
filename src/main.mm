@@ -22,7 +22,9 @@
 #include "ui/SpeciesScreen.h"
 #include "ui/GameSetupScreen.h"
 #include "ui/DesignerScreen.h"
+#include "ui/GalaxyOverview.h"
 #include "core/Settings.h"
+#include "game/Universe.h"
 #include "ui/ViewScreen.h"
 
 namespace fs = std::filesystem;
@@ -44,6 +46,7 @@ struct Options {
     bool debug = false;
     bool soundCheck = false;
     bool speciesDump = false;
+    int galaxySeed = -1, galaxyStars = 20, previewSeed = -1;
     int simMs = 0;
     bool custom = false;   // --custom: species screen starts in custom mode (tests)
     int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms         // --sim-ms N: advance animations N ms before a --shot
@@ -71,6 +74,8 @@ Options ParseArgs(int argc, char** argv) {
             o.soundCheck = true;
         }
         else if (a == "--species-dump") o.speciesDump = true;
+        else if (a == "--galaxy") { o.galaxySeed = std::atoi(next().c_str()); o.galaxyStars = std::atoi(next().c_str()); }
+        else if (a == "--preview-dump") o.previewSeed = std::atoi(next().c_str());
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--custom") o.custom = true;
@@ -120,6 +125,23 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (opt.previewSeed >= 0) {
+        for (const auto& p : Universe::Preview(uint32_t(opt.previewSeed), GameRng())) std::printf("%d %d %d\n", p.pos.x, p.pos.y, p.type);
+        return 0;
+    }
+    if (opt.galaxySeed >= 0 && opt.shot.empty()) {
+        const Universe u = Universe::Generate(uint32_t(opt.galaxySeed), opt.galaxyStars, assets.strings(), GameRng());
+        for (const Star& st : u.stars) {
+            std::printf("star %2d %-10s type %d at (%3d,%3d)  gates:", st.index, st.name.c_str(), st.type, st.pos.x, st.pos.y);
+            for (const Gate& g : st.gates) std::printf(" ->%d(%.0f)", g.toStar, g.angle);
+            std::printf("\n");
+            for (const Planet& p : st.planets)
+                std::printf("    %-14s slot %d r %3d temp %4d class %d atm %d f204 %d moons %d val %.0f img %u angle %.1f speed %+.3f\n",
+                            p.name.c_str(), p.slot, p.orbitRadius, p.temperature, p.planetClass, p.atmosphere, p.field204,
+                            p.moons, p.value208, p.image, p.angle, p.angularSpeed);
+        }
+        return 0;
+    }
     if (opt.speciesDump) {
         for (const auto& sp : assets.species()) {
             std::printf("%-11s pic %2d temp %3d tol %d cost %2d  atm", sp.name.c_str(), sp.portrait, sp.temperature, sp.tolerance, sp.cost());
@@ -187,6 +209,8 @@ int main(int argc, char** argv) {
     GameSetupScreen setup;
     bool inSetup = false;
     DesignerScreen designer;
+    GalaxyOverview galaxy;
+    bool inGalaxy = false;
     bool inDesigner = false;
     const std::string specDataPath = opt.dataDir + "/SpecData";
     auto openSpecies = [&] {  // screen 8; FUN_00488530 → FUN_00485620(3)
@@ -220,10 +244,14 @@ int main(int argc, char** argv) {
     auto backToMenu = [&] {
         if (inSpecies) species.leave();
         leaveSetup();
-        inSpecies = inSubScreen = inDesigner = false;
+        inSpecies = inSubScreen = inDesigner = inGalaxy = false;
         SDL_StopTextInput(window);
         if (opt.shot.empty()) music.playTrack(2);
     };
+    if (opt.galaxySeed >= 0 && !opt.shot.empty()) {
+        galaxy.set(assets, Universe::Generate(uint32_t(opt.galaxySeed), opt.galaxyStars, assets.strings(), GameRng()));
+        inGalaxy = true;
+    }
     if (opt.view == 11000) openSpecies();
     else if (opt.view == 10000) openSetup();
     else if (opt.view == 11300) openDesigner(assets.species().empty() ? SpeciesDesign{} : assets.species()[0], -1);
@@ -279,7 +307,7 @@ int main(int argc, char** argv) {
                     SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
                 else if (k == SDLK_F1) showBrowser = !showBrowser;
                 else if (k == SDLK_D && !showBrowser) debugOverlay = !debugOverlay;
-                else if ((inSubScreen || inSpecies || inSetup || inDesigner) && k == SDLK_ESCAPE) backToMenu();
+                else if ((inSubScreen || inSpecies || inSetup || inDesigner || inGalaxy) && k == SDLK_ESCAPE) backToMenu();
                 else if (inSetup) setup.key(k);
                 else if (inDesigner) designer.key(k);
                 else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
@@ -333,10 +361,15 @@ int main(int argc, char** argv) {
                         else if (left) {
                             const auto a = setup.mouseUp(gx, gy);
                             if (a == GameSetupScreen::Action::Back) { leaveSetup(); openSpecies(); }  // screen 8
-                            else if (a == GameSetupScreen::Action::Start)
+                            else if (a == GameSetupScreen::Action::Start) {
+                                // FUN_004423f0 → FUN_0045e5c0 → FUN_0043ebf0 → universe FUN_00497e00
+                                galaxy.set(assets, Universe::Generate(newGame.seed, newGame.stars, assets.strings(), GameRng()));
+                                leaveSetup();
+                                inGalaxy = true;
                                 std::fprintf(stderr, "START: species '%s' (%d), name '%s', stars %d, opponents %d, difficulty %d, fleet %d, flag %d\n",
                                              newGame.design.name.c_str(), newGame.species, newGame.empireName.c_str(), newGame.stars, newGame.opponents,
                                              newGame.difficulty, newGame.fleet, newGame.flag);
+                            }
                         }
                     } else if (inSubScreen) {
                         if (e.type == SDL_EVENT_MOUSE_MOTION) subScreen.setHover(subScreen.buttonAt(gx, gy));
@@ -375,6 +408,13 @@ int main(int argc, char** argv) {
             SDL_GetCurrentRenderOutputSize(renderer, nullptr, &oh);
             DrawText(renderer, 8 * density, oh - 16 * ts,
                      "F1 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
+        } else if (inGalaxy) {
+            galaxy.draw(screen);
+            screen.present();
+            const float ts = std::max(1.0f, std::round(density));
+            DrawText(renderer, 8 * density, 8 * density,
+                     "Galaxy seed " + std::to_string(galaxy.universe().seed) + ", " + std::to_string(galaxy.universe().stars.size()) +
+                         " stars  (temporary overview until the main game screen is ported; Esc: menu)", ts * 1.5f);
         } else {
             ViewScreen& vs = inSpecies ? species.view() : inSetup ? setup.view() : inDesigner ? designer.view()
                            : inSubScreen ? subScreen : menu.view();

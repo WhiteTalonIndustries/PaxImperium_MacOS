@@ -37,6 +37,30 @@ void Screen::blit(const IndexedImage& img, int x, int y) {
     }
 }
 
+void Screen::blitClipped(const IndexedImage& img, int x, int y, int cx, int cy, int cw, int ch) {
+    const int x0 = std::max({0, x, cx}), y0 = std::max({0, y, cy});
+    const int x1 = std::min({kWidth, x + img.width, cx + cw}), y1 = std::min({kHeight, y + img.height, cy + ch});
+    for (int sy = y0; sy < y1; ++sy) {
+        const uint8_t* src = &img.pixels[size_t(sy - y) * img.width + (x0 - x)];
+        uint8_t* dst = &pixels_[size_t(sy) * kWidth + x0];
+        for (int sx = x0; sx < x1; ++sx, ++src, ++dst)
+            if (*src != kTransparentIndex) *dst = *src;
+    }
+}
+
+void Screen::line(int x0, int y0, int x1, int y1, uint8_t color) {
+    const int dx = std::abs(x1 - x0), dy = -std::abs(y1 - y0);
+    const int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        if (x0 >= 0 && y0 >= 0 && x0 < kWidth && y0 < kHeight) pixels_[size_t(y0) * kWidth + x0] = color;
+        if (x0 == x1 && y0 == y1) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
 SDL_FRect Screen::gameRect() const {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(renderer_, &ow, &oh);

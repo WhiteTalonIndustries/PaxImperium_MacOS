@@ -3,6 +3,7 @@
 #include <SDL3/SDL_keycode.h>
 
 #include <algorithm>
+#include <random>
 
 namespace pax {
 
@@ -35,6 +36,10 @@ bool GameSetupScreen::init(Assets& assets, Sound* sound, Settings& settings, New
     game.flag = std::clamp(settings.getInt("setup.flag", game.flag), 0, kFlags - 1);
     if (game.empireName.empty()) game.empireName = settings.get("setup.name");
 
+    // FUN_00489b60: the preview starts from a random seed below 25000 (FUN_00472eb0 is time based).
+    if (game.seed == 0) game.seed = std::random_device{}() % 25000 + 1;
+    newUniverse(game.seed);
+    view_.setCustomDraw(kUniverse, [this](Screen& s, const Pane& p, int x, int y) { drawUniverse(s, p, x, y); });
     view_.setCustomDraw(kFleet, [this](Screen& s, const Pane& p, int x, int y) { drawFleet(s, p, x, y); });
     view_.setCustomDraw(kFlag, [this](Screen& s, const Pane& p, int x, int y) { drawFlag(s, p, x, y); });
     view_.setCustomDraw(kName, [this](Screen& s, const Pane& p, int x, int y) { drawName(s, p, x, y); });
@@ -53,14 +58,14 @@ void GameSetupScreen::leave() {
 
 void GameSetupScreen::handle(uint32_t m) {
     switch (m) {
-        case kStars: game_->stars = view_.spin(kStars)->value; break;  // TODO: regenerate universe preview
+        case kStars: game_->stars = view_.spin(kStars)->value; break;  // FUN_00489e60: shows the first N
         case kOpponents: game_->opponents = view_.spin(kOpponents)->value; break;
         case kDifficulty: game_->difficulty = view_.spin(kDifficulty)->value; break;
         case kFleetPrev: game_->fleet = (game_->fleet + kFleets - 1) % kFleets; break;
         case kFleetNext: game_->fleet = (game_->fleet + 1) % kFleets; break;
         case kFlagPrev: game_->flag = (game_->flag + kFlags - 1) % kFlags; break;
         case kFlagNext: game_->flag = (game_->flag + 1) % kFlags; break;
-        case kNewUniverse: break;  // TODO: universe generation (class 10001, FUN_00489e80)
+        case kNewUniverse: newUniverse(GameRng().next(10000)); break;  // FUN_00489e80
     }
 }
 
@@ -97,6 +102,25 @@ void GameSetupScreen::update(uint64_t ms) {
 }
 
 void GameSetupScreen::draw(Screen& s, uint64_t ms) { view_.draw(s, ms); }
+
+void GameSetupScreen::newUniverse(uint32_t seed) {
+    game_->seed = seed;
+    preview_ = Universe::Preview(seed, GameRng());  // FUN_00489eb0
+}
+
+// FUN_00489da0: Universe.img 1 as backdrop, then star dot 2000+type for the first N stars, centred at
+// their 450×450 coordinates scaled into the pane.
+void GameSetupScreen::drawUniverse(Screen& s, const Pane& p, int x, int y) {
+    if (auto* bg = assets_->image("Universe", 1)) s.blitClipped(*bg, x, y, x, y, p.rect.w, p.rect.h);
+    const int n = std::min<int>(game_->stars, int(preview_.size()));
+    for (int i = 0; i < n; ++i) {
+        const auto& st = preview_[size_t(i)];
+        if (auto* img = assets_->image("Universe", uint32_t(2000 + st.type))) {
+            const int cx = p.rect.w * st.pos.x / 450 + x, cy = p.rect.h * st.pos.y / 450 + y;
+            s.blitClipped(*img, cx - img->width / 2, cy - img->height / 2, x, y, p.rect.w, p.rect.h);
+        }
+    }
+}
 
 // FUN_0043b370: three ships of the chosen fleet style, left-anchored at x+15, x+95, x+180 and
 // vertically centred (anchor mode 1 of FUN_0042f3f0). The original also animates two backdrop

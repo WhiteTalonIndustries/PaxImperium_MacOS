@@ -29,6 +29,7 @@ struct NewGameSettings {
     std::string empireName;
     int stars = 20, opponents = 15, difficulty = 3;
     int fleet = 0, flag = 0;
+    uint32_t seed = 0;      // galaxy seed shown in the Game Setup preview (0 = not chosen yet)
 };
 
 }  // namespace pax

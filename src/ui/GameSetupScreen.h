@@ -11,6 +11,7 @@
 
 #include "core/Assets.h"
 #include "core/Settings.h"
+#include "game/Universe.h"
 #include "gfx/Screen.h"
 #include "ui/ViewScreen.h"
 
@@ -37,12 +38,15 @@ private:
     void drawFleet(Screen& s, const Pane& p, int x, int y);  // class 10002 (FUN_0043b370)
     void drawFlag(Screen& s, const Pane& p, int x, int y);   // class 10003 (FUN_00435370)
     void drawName(Screen& s, const Pane& p, int x, int y);
+    void drawUniverse(Screen& s, const Pane& p, int x, int y);  // class 10001 (FUN_00489da0)
+    void newUniverse(uint32_t seed);
 
     Assets* assets_ = nullptr;
     Settings* settings_ = nullptr;
     NewGameSettings* game_ = nullptr;
     ViewScreen view_;
     uint64_t now_ = 0;
+    std::vector<Universe::PreviewStar> preview_;
 };
 
 }  // namespace pax

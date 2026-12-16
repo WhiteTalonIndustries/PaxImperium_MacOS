@@ -235,6 +235,37 @@ The other classes (9002, 10001, 13002, 14001, 14900, 18002, 19500, 19600, 19650,
 ```
 Run the app with `--debug` (or press D) to see every pane outlined with its class and id.
 
+## Galaxy generation (verified identical to the original)
+`re/verify_galaxy.py` runs the original `FUN_00497e00` in Unicorn and compares it with the port. Stars,
+types, planets (every random field), orbits and the lane graph all match for 20/35/50/100-star
+galaxies. `re/verify_preview.py` does the same for the Game Setup preview (6 seeds × 100 stars).
+
+- **RNG** (`FUN_00472e40` seed / `FUN_00472f30(n)`): `s = s·1103515245 + 12345; return (s>>16 & 0x7fff) % n`.
+  There is one global generator.
+- **New game** (`FUN_004423f0` → `FUN_0045e5c0` → `FUN_0043ebf0`). Settings record: +4 seed, +8 stars,
+  +0xc opponents, +0x10 humans, +0x14 difficulty, +0x18 player. The game then switches to screen 11
+  (view 22000, palette 0).
+- **Universe** (`FUN_00497e00`, universe = game+0x1c):
+  1. Seed. Each star: `x = r(450), y = r(450)`, rerolled until inside [20, 430] and not within 30 px on
+     both axes of any earlier star (`FUN_0049cc50`; touching rectangles are allowed).
+  2. Reseed; star types `r(7)`.
+  3. Names: `r(102)` until unused → STR# 1000.
+  4. Per star (`FUN_0047a030`): `count = r(3) + 2 + r(3)` planets, all **constructed first** (each
+     constructor: `r(20)`, then 18 moon orbits `r(5)+20, r(3600)·0.1°, 25/radius, r(100)<30 → retrograde`)
+     and pushed on the front of a list. Then `count` distinct slots `r(6)`. Ascending slots are set up
+     from the list head (`FUN_0046a3d0`): temperature `(type − slot + 3)·25`; class `4` if temperature < 1
+     and `r(2)`, else `r(3)+1` (class 4 in slot 1 → 3); `r(5)+1`; moons `r(class)`; atmosphere 5 for
+     gas giants else `r(5)`; orbit `r(3600)·0.1°`, speed `50/radius`, `r(100)<30` → retrograde; then
+     `Σ r(3)` over moons and `r(5)+1`. Orbit radii by slot: 38, 64, 90, 116, 152, 178.
+  5. Lanes (`FUN_00498970`): every pair with distance `(int)sqrt`, sorted with the MSVC `qsort` (ported to
+     keep tie order), then Prim's MST (rescan from the start after each accepted edge). Gates are filled
+     from the back on A and at the first free slot on B (`FUN_0047a320`).
+  6. Gates sit 175 units from the star centre at the `atan2` angle towards the destination (`FUN_00498240`).
+- **Images**: system-view star `Universe.img (type+100)·50`; map and preview dot `2000 + type`; planet
+  `Planets.img 300001 + atmosphere·10000`; gas giants 400001 (401001 when colder than −25).
+- **Preview** (class 10001, `FUN_00489eb0` / `FUN_00489da0`): the same placement for 100 stars, showing the
+  first N. Its initial seed is time-random < 25000; NEW UNIVERSE uses `r(10000)`.
+
 ## Sounds
 - `FUN_00485940(id, loop)` plays a sound by numeric ID through Miles. IDs below 33000 use the effects volume
   (`DAT_004d27a4`); 33000 and up are voices (`DAT_004d27a0`).

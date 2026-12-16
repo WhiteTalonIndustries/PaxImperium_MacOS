@@ -27,6 +27,9 @@ public:
     void clear(uint8_t index = 0);
     // Blit honoring transparency (index 1), clipped to the screen.
     void blit(const IndexedImage& img, int x, int y);
+    // Blit restricted to a clip rectangle (x, y, w, h in screen coordinates).
+    void blitClipped(const IndexedImage& img, int x, int y, int cx, int cy, int cw, int ch);
+    void line(int x0, int y0, int x1, int y1, uint8_t color);
 
     enum class Filter { Nearest, PixelArt, Smooth };
     void setFilter(Filter f) { filter_ = f; }

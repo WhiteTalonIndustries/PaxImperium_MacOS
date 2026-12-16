@@ -15,7 +15,8 @@ public:
     ViewScreen& view() { return view_; }
 
     void mouseMove(int gx, int gy) { view_.setHover(view_.buttonAt(gx, gy)); }
-    Action click(int gx, int gy);
+    void mouseDown(int gx, int gy) { view_.mouseDown(gx, gy); }
+    Action mouseUp(int gx, int gy);
     Action key(int keycode);  // keyboard navigation (modern addition)
     void draw(Screen& screen, uint64_t ms) { view_.draw(screen, ms); }
 

@@ -16,6 +16,7 @@
 #include "gfx/Screen.h"
 #include "media/Movie.h"
 #include "media/Music.h"
+#include "media/Sound.h"
 #include "ui/AssetBrowser.h"
 #include "ui/MainMenu.h"
 #include "ui/SpeciesScreen.h"
@@ -38,6 +39,7 @@ struct Options {
     int view = -1;         // --view ID: open a layout directly (with --vpal)
     int viewPalette = 0;
     bool debug = false;
+    bool soundCheck = false;
     int simMs = 0;
     int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms         // --sim-ms N: advance animations N ms before a --shot
 };
@@ -60,6 +62,9 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--view") o.view = std::atoi(next().c_str());
         else if (a == "--vpal") o.viewPalette = std::atoi(next().c_str());
         else if (a == "--debug") o.debug = true;
+        else if (a == "--sound-check") {
+            o.soundCheck = true;
+        }
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--help" || a == "-h") {
@@ -147,14 +152,19 @@ int main(int argc, char** argv) {
     };
     Music music;
     music.setDirectory(mediaDir + "/music");
+    Sound sound;
+    if (opt.shot.empty() || opt.soundCheck) sound.init(gameDir);
+    if (opt.soundCheck) return sound.checkAll() == 0 ? 0 : 1;
+    menu.view().setSound(&sound);
     SpeciesScreen species;
     bool inSpecies = false;
     auto openSpecies = [&] {  // screen 8; FUN_00488530 → FUN_00485620(3)
-        if (!species.init(assets)) { std::fprintf(stderr, "failed to load species window\n"); return; }
+        if (!species.init(assets, opt.shot.empty() ? &sound : nullptr)) { std::fprintf(stderr, "failed to load species window\n"); return; }
         inSpecies = true;
         if (opt.shot.empty()) music.playTrack(3);
     };
     auto backToMenu = [&] {
+        if (inSpecies) species.leave();
         inSpecies = inSubScreen = false;
         if (opt.shot.empty()) music.playTrack(2);
     };
@@ -214,20 +224,23 @@ int main(int argc, char** argv) {
                 else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
                 else if (showBrowser) browser.key(k, e.key.mod, screen);
                 else if (!inSubScreen && !inSpecies) act = menu.key(k);
-            } else if (!showBrowser && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+            } else if (!showBrowser && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                                        e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
                 int gx, gy;
                 const float wx = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
                 const float wy = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
                 if (screen.toGame(wx * density, wy * density, gx, gy)) {
+                    const bool left = e.type != SDL_EVENT_MOUSE_MOTION && e.button.button == SDL_BUTTON_LEFT;
                     if (inSpecies) {
                         if (e.type == SDL_EVENT_MOUSE_MOTION) species.mouseMove(gx, gy);
-                        else if (e.button.button == SDL_BUTTON_LEFT &&
-                                 species.click(gx, gy) == SpeciesScreen::Action::Back)
+                        else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) species.mouseDown(gx, gy);
+                        else if (left && species.mouseUp(gx, gy) == SpeciesScreen::Action::Back)
                             backToMenu();
                     } else if (inSubScreen) {
                         if (e.type == SDL_EVENT_MOUSE_MOTION) subScreen.setHover(subScreen.buttonAt(gx, gy));
                     } else if (e.type == SDL_EVENT_MOUSE_MOTION) menu.mouseMove(gx, gy);
-                    else if (e.button.button == SDL_BUTTON_LEFT) act = menu.click(gx, gy);
+                    else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) menu.mouseDown(gx, gy);
+                    else if (left) act = menu.mouseUp(gx, gy);
                 }
             }
             switch (act) {
@@ -243,6 +256,7 @@ int main(int argc, char** argv) {
             }
         }
         if (playingMovie && movie.finished()) nextMovie();
+        sound.update();
 
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -281,6 +295,7 @@ int main(int argc, char** argv) {
 
     movie.stop();
     music.stop();
+    sound.shutdown();
     screen.shutdown();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

@@ -9,6 +9,7 @@
 
 #include "core/Assets.h"
 #include "gfx/Screen.h"
+#include "media/Sound.h"
 #include "ui/View.h"
 
 namespace pax {
@@ -23,6 +24,13 @@ public:
     uint32_t hover() const { return hover_; }
     // Topmost visible, enabled button under a 640x480 point (0 if none).
     uint32_t buttonAt(int gx, int gy);
+    // Button press/release as the 8002 class (FUN_0040c270 / FUN_0040c310): the press plays the
+    // button's sound, the release over the same button plays sound+100 and returns its id (the
+    // message). Releasing elsewhere cancels and returns 0.
+    void mouseDown(int gx, int gy);
+    uint32_t mouseUp(int gx, int gy);
+    void setSound(Sound* s) { sound_ = s; }
+    Sound* sound() const { return sound_; }
     void setLabelText(uint32_t paneId, std::string text) { labelText_[paneId] = std::move(text); }
     void clearLabelText(uint32_t paneId) { labelText_.erase(paneId); }
     void setVisible(uint32_t paneId, bool v);
@@ -56,6 +64,8 @@ private:
     ViewDef view_;
     int paletteIndex_ = 0;
     uint32_t hover_ = 0;
+    uint32_t pressed_ = 0;
+    Sound* sound_ = nullptr;
     std::map<uint32_t, std::string> labelText_;
     std::map<uint32_t, Anim> anims_;
     uint64_t now_ = 0;

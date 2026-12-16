@@ -32,8 +32,8 @@ void MainMenu::showPage(int page) {  // FUN_004416b0
         if (Pane* p = FindPane(view_.view().panes, id)) p->visible = page == 1;
 }
 
-MainMenu::Action MainMenu::click(int gx, int gy) {
-    const uint32_t id = view_.buttonAt(gx, gy);
+MainMenu::Action MainMenu::mouseUp(int gx, int gy) {
+    const uint32_t id = view_.mouseUp(gx, gy);
     return id ? activate(id) : Action::None;
 }
 

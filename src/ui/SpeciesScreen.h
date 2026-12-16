@@ -16,11 +16,13 @@ class SpeciesScreen {
 public:
     enum class Action { None, Back, Accept };
 
-    bool init(Assets& assets);
+    bool init(Assets& assets, Sound* sound);
+    void leave();  // stop the lab ambience
     ViewScreen& view() { return view_; }
 
     void mouseMove(int gx, int gy);
-    Action click(int gx, int gy);
+    void mouseDown(int gx, int gy) { view_.mouseDown(gx, gy); }
+    Action mouseUp(int gx, int gy);
     void update(uint64_t ms);
     void draw(Screen& s, uint64_t ms) { view_.draw(s, ms); }
     int selected() const { return sel_; }
@@ -32,6 +34,7 @@ private:
     void finished(uint32_t paneId);  // FUN_00488dd0
     void showInfo();                 // FUN_004890a0
     void clearInfo();                // FUN_00489110
+    void sfx(int id) { if (sound_) sound_->play(id); }
 
     Assets* assets_ = nullptr;
     ViewScreen view_;
@@ -40,6 +43,8 @@ private:
     uint32_t tube_ = 0;   // +0x1d8 (tube sprite)
     uint32_t centre_ = 0; // +0x1d4 (centre sprite)
     uint32_t lastHotspot_ = 0;
+    Sound* sound_ = nullptr;
+    int ambience_ = 0;
 };
 
 }  // namespace pax

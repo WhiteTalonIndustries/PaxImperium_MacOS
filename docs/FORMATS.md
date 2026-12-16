@@ -157,6 +157,20 @@ The other classes (9002, 10001, 13002, 14001, 14900, 18002, 19500, 19600, 19650,
 ```
 Run the app with `--debug` (or press D) to see every pane outlined with its class and id.
 
+## Sounds
+- `FUN_00485940(id, loop)` plays a sound by numeric ID through Miles. IDs below 33000 use the effects volume
+  (`DAT_004d27a4`); 33000 and up are voices (`DAT_004d27a0`).
+- IDs map to files through a hard-coded switch, `FUN_00485f70(id, char *out)`. `re/emulate_sound_table.py` runs
+  that function in Unicorn for every ID 0–65535 and recovers all **124** entries. They are generated into
+  `src/media/SoundTable.inc`, and all 124 resolve and load (`--sound-check`).
+- The paths' case differs from the files on disk (`Sound\Species\Selects\Flselect.wav` vs
+  `SPECIES/SELECTS/FLSELECT.WAV`), so the port resolves them case-insensitively.
+- Buttons (class 8002, `FUN_0040c270` / `FUN_0040c310`): mouse-down plays the button's sound (usually 11000
+  `Btnin`). Mouse-up over the same button plays sound+100 (11100 `Btnout`) and only then broadcasts the
+  button's message. Releasing outside cancels.
+- Species window: select 20000+g, front lock 20100, return 20200+g, back lock 20300+g (the code computes it as
+  pane − adjustments + 9280), ambience 45000 (looped). Here g ∈ 0..4 is the tube's position (far-left … far-right).
+
 ## Movies
 - `_Movie/*.smk` — Smacker, 256 colours, 640×288 (logos 640×480), 15 fps.
 - `_MOVIES_AVI/*.avi` (GOG extra) — same cuts and frame counts, Indeo 5, 24-bit colour. Better colour,

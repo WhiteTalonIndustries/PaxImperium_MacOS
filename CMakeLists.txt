@@ -26,6 +26,7 @@ add_executable(PaxImperia MACOSX_BUNDLE
   src/ui/SpeciesScreen.cpp
   src/media/Movie.mm
   src/media/Music.mm
+  src/media/Sound.cpp
 )
 target_include_directories(PaxImperia PRIVATE src)
 target_compile_options(PaxImperia PRIVATE -Wall -Wextra -Wno-unused-parameter

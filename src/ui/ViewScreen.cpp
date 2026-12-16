@@ -175,6 +175,22 @@ uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int g
 
 uint32_t ViewScreen::buttonAt(int gx, int gy) { return hit(view_.panes, view_.rect.x, view_.rect.y, gx, gy); }
 
+void ViewScreen::mouseDown(int gx, int gy) {
+    pressed_ = buttonAt(gx, gy);
+    if (!pressed_ || !sound_) return;
+    if (Pane* p = FindPane(view_.panes, pressed_); p && p->button && p->button->sound)
+        sound_->play(int(p->button->sound));
+}
+
+uint32_t ViewScreen::mouseUp(int gx, int gy) {
+    const uint32_t id = pressed_;
+    pressed_ = 0;
+    if (!id || buttonAt(gx, gy) != id) return 0;
+    if (Pane* p = FindPane(view_.panes, id); sound_ && p && p->button && p->button->sound)
+        sound_->play(int(p->button->sound) + 100);
+    return id;
+}
+
 uint32_t ViewScreen::hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, int gy) {
     for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
         Pane& p = *it;

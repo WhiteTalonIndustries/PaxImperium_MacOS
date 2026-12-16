@@ -74,15 +74,13 @@ minimises adjacent-pixel colour difference.
 | 31109 / 31211 | LOAD | `FUN_00441880` (load the selected save) |
 | 31110 | cancel | close the save list |
 
-- Screen 8 (`FUN_004882e0`) is the new-game race-selection lab: view 11000, background Main.img 11000,
-  palette index 3, cursor frames from 210. It has 35 children: buttons (8002), 24 × class 8037 (51 bytes,
-  probably the race-tube hotspots), and others.
-
-### VIEW record sizes (tentative, inferred from data)
-Fixed sizes seen consistently: 8002 = 72, 8009 = 36, 8016 = 53, 8017 = 42, 8019 = 42, 8021 = 40, 8024 = 37,
-8025 = 60, 8027 = 65, 8028 = 52, 8033 = 57, 8035 = 52, 8037 = 51, 8039 = 80, 8042 = 40.
-Class 8200 (0x2008) varies in size and is probably a container with nested children. The outliers suggest
-optional trailing data. To be confirmed by reading each class's serializer (as `FUN_0040c1c0` was for 8002).
+- Screen 8 (`FUN_004882e0`) is the new-game "Species Selection Window": view 11000, background Main.img 11000,
+  palette index 3, cursor frames from 210. Its panes:
+  - 11020–11027: 8 animated specimen tubes (class 8037), frames Main.img 11100 + 20·n, 15 frames each at 30 fps
+  - 11030–11038: hidden full-height animations in the centre (8037), probably the selected species
+  - 11010–11017: hidden hotspots over the tubes (8021)
+  - 11102/11103: ◀ ▶ arrows (8002) around 11100 (8028, species name); 11101 (8024) is the description box
+  - buttons 11802 Stock, 11803 Custom, 11800 Accept, 11801 Cancel, 11104 Delete, 11105 Design
 
 ## STR# — string lists (`Data/StrData`, 356 lists)
 `u32 ?(0x3ED), u32 count, u32 byte_size, count × {u16 len, Mac Roman bytes}`.
@@ -99,19 +97,50 @@ Face 0 is plain and face 1 is bold (pft18 has only bold). The game's font IDs (`
 0 pft9, 1 pft10, 2 pft11, 3 pft12, 4 pft14 and 6 pft8. Adding 0x80 selects bold.
 
 ## VIEW — UI layouts (`Data/ViewData`, 32 views)
-A PowerPlant-style serialized pane tree. UI classes are registered by ID in `FUN_00472ff0(id, factory)`
-(about 40 classes, 0x3EB–0x2008).
+A PowerPlant-style serialized pane tree. **All 32 views parse to their exact last byte** with the table
+below (`src/ui/View.cpp`).
+
+How the layouts were recovered:
+- Classes are registered with `FUN_00472ff0(class_id, factory)`. A factory returns `obj + k`, the stream
+  interface. Its vtable is stored at `obj[k]`; slot 2 is the reader and slot 3 the writer.
+- `re/view_classes.py` follows factory → constructor → vtable → reader and expands base-class readers.
+  Readers Ghidra missed were decompiled with `re/ghidra/DecompAt.java`.
+- Stream ops (offsets into the stream vtable): `+0x28` u32, `+0x2c`/`+0x30` u16, `+0x34` u8,
+  `+0x1c` string (u16 length + bytes). `FUN_00443dc0` reads a point (2 × i32).
+
 ```
-header: i32 class(8000), i32 background PPIC id, i32 x, y, w, h, i32 ?, i32 ?, u16 child_count
-child:  i32 class, i32 id, i32 x, y, w, h, i32 visible, i32 enabled, …class data
+pane header (32 bytes): i32 class, then FUN_0045c4b0: i32 id, i32 x, y, w, h, i32 visible, i32 enabled
+top level (FUN_004a3ce0): header (class 8000, id = background PPIC), u16 count, children, u8 ?,
+                          u16 len + window name ("Species Selection Window", "Game Start Window", …)
+8200 container (FUN_0044a540): header, u32 ?, u16 count, children (recursive)
+8034 list (FUN_0042c8d0): header, u32 ?, u32 count, count × 29-byte items (FUN_00494090)
 ```
-Class 8002 (0x1F42) is an image-backed text button: 72 bytes total. Serializer `FUN_0040c1c0`.
+Bytes after the 32-byte header, per class:
+
+| Class | Extra | Class | Extra | Class | Extra | Class | Extra |
+|---|---|---|---|---|---|---|---|
+| 8002 button | 40 | 8019 | 10 | 8031 | 24 | 8040 | 0 |
+| 8009 | 4 | 8021 hotspot? | 8 | 8032 | 4 | 8041 | 20 |
+| 8012 | 4 | 8024 text box? | 5 | 8033 | 25 | 8042 | 8 |
+| 8016 | 21 | 8025 | 28 | 8035 | 20 | 9000 | 1 |
+| 8017 label | 10 | 8027 | 33 | 8036 / 8038 | 0 | 9003 | 20 |
+| 8028 | 20 | 8037 sprite | 19 | 8039 | 48 | 10002 / 10003 / 18001 | 1 |
+
+The other classes (9002, 10001, 13002, 14001, 14900, 18002, 19500, 19600, 19650, 19800, 22001, 22002,
+24001, 24002, 26001, 26002) are header only (0 extra bytes).
+
+**8017 label** (`FUN_00492db0`): u32 (+0x50), u8 (+0x54), u8 font id (+0x59), u8 ×3, u8 (+0x55). Its text is set at runtime.
+
+**8037 animated sprite** (`FUN_00409940`): u32 ? (0), u32 first PPIC, u32 frame count, u8 loop, u32 fps
+(the reader stores 1000/fps as the frame delay), u8, u8.
+
+**8002 button** (`FUN_0040c110`; writer `FUN_0040c1c0`), 72 bytes in total:
 ```
 +32 u8 ?          +33 u32 image (PPIC, background slice)   +37 u32 STR# list   +41 u32 STR# index
 +45 u8 color      +46 u8 hover_color   +47 u8 ?   +48 u8 ?   +49 u8 align (1 = centred)   +50 u8 font id   +51 u8 ?
 +52 i32 text_x    +56 i32 text_baseline (relative to the button)   +60 8 bytes ?   +68 u32 sound? (11000)
 ```
-Other classes have different record sizes, which are not decoded yet.
+Run the app with `--debug` (or press D) to see every pane outlined with its class and id.
 
 ## Movies
 - `_Movie/*.smk` — Smacker, 256 colours, 640×288 (logos 640×480), 15 fps.

@@ -18,6 +18,7 @@
 #include "media/Music.h"
 #include "ui/AssetBrowser.h"
 #include "ui/MainMenu.h"
+#include "ui/ViewScreen.h"
 
 namespace fs = std::filesystem;
 using namespace pax;
@@ -33,6 +34,9 @@ struct Options {
     int imageId = 46000;
     int paletteId = 1005;
     int menuVariant = -1;  // -1 random like the original
+    int view = -1;         // --view ID: open a layout directly (with --vpal)
+    int viewPalette = 0;
+    bool debug = false;
 };
 
 Options ParseArgs(int argc, char** argv) {
@@ -50,8 +54,12 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--id") { o.imageId = std::atoi(next().c_str()); o.browser = true; }
         else if (a == "--pal") o.paletteId = std::atoi(next().c_str());
         else if (a == "--menu") o.menuVariant = std::atoi(next().c_str());
+        else if (a == "--view") o.view = std::atoi(next().c_str());
+        else if (a == "--vpal") o.viewPalette = std::atoi(next().c_str());
+        else if (a == "--debug") o.debug = true;
         else if (a == "--help" || a == "-h") {
-            std::printf("usage: PaxImperia [--data DIR] [--skip-movies] [--menu 0|1] [--browser]\n"
+            std::printf("usage: PaxImperia [--data DIR] [--skip-movies] [--menu 0|1] [--browser] [--debug]\n"
+                        "                  [--view ID --vpal N]\n"
                         "                  [--archive NAME --id N --pal N] [--shot out.png]\n");
             std::exit(0);
         }
@@ -123,6 +131,16 @@ int main(int argc, char** argv) {
     AssetBrowser browser;
     browser.init(assets, opt.archive, opt.imageId, opt.paletteId);
     bool showBrowser = opt.browser;
+    bool debugOverlay = opt.debug;
+    // Current front-end screen: the main menu, or a generic layout (e.g. screen 8, species lab).
+    ViewScreen subScreen;
+    bool inSubScreen = false;
+    auto openView = [&](uint32_t viewId, int palette) {
+        std::string verr;
+        if (subScreen.load(assets, viewId, palette, &verr)) inSubScreen = true;
+        else std::fprintf(stderr, "%s\n", verr.c_str());
+    };
+    if (opt.view >= 0) openView(uint32_t(opt.view), opt.viewPalette);
 
     Music music;
     music.setDirectory(mediaDir + "/music");
@@ -170,15 +188,22 @@ int main(int argc, char** argv) {
                 else if ((k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || (k == SDLK_F && (e.key.mod & SDL_KMOD_GUI)))
                     SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
                 else if (k == SDLK_F1) showBrowser = !showBrowser;
+                else if (k == SDLK_D && !showBrowser) debugOverlay = !debugOverlay;
+                else if (inSubScreen && k == SDLK_ESCAPE) inSubScreen = false;
                 else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
                 else if (showBrowser) browser.key(k, e.key.mod, screen);
-                else act = menu.key(k);
+                else if (!inSubScreen) act = menu.key(k);
             } else if (!showBrowser && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
                 int gx, gy;
                 const float wx = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
                 const float wy = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
                 if (screen.toGame(wx * density, wy * density, gx, gy)) {
-                    if (e.type == SDL_EVENT_MOUSE_MOTION) menu.mouseMove(gx, gy);
+                    if (inSubScreen) {
+                        if (e.type == SDL_EVENT_MOUSE_MOTION) subScreen.setHover(subScreen.buttonAt(gx, gy));
+                        else if (e.button.button == SDL_BUTTON_LEFT && subScreen.view().id == 11000 &&
+                                 subScreen.buttonAt(gx, gy) == 11801)
+                            inSubScreen = false;  // species lab "Cancel" (handler not reversed yet)
+                    } else if (e.type == SDL_EVENT_MOUSE_MOTION) menu.mouseMove(gx, gy);
                     else if (e.button.button == SDL_BUTTON_LEFT) act = menu.click(gx, gy);
                 }
             }
@@ -186,8 +211,8 @@ int main(int argc, char** argv) {
                 case MainMenu::Action::Exit: running = false; break;
                 case MainMenu::Action::ReplayIntro: playMovies({"PAX2"}); break;
                 case MainMenu::Action::Credits: playMovies({"Pax2Credits"}); break;
-                case MainMenu::Action::SinglePlayerNew:
-                case MainMenu::Action::SinglePlayerLoad:
+                case MainMenu::Action::NewGame: openView(11000, 3); break;  // screen 8, FUN_004882e0
+                case MainMenu::Action::LoadGame:
                 case MainMenu::Action::Multiplayer:
                     std::fprintf(stderr, "not implemented yet\n");
                     break;
@@ -212,8 +237,15 @@ int main(int argc, char** argv) {
             DrawText(renderer, 8 * density, oh - 16 * ts,
                      "F1 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
         } else {
-            menu.draw(screen);
+            ViewScreen& vs = inSubScreen ? subScreen : menu.view();
+            vs.draw(screen, SDL_GetTicks());
             screen.present();
+            if (debugOverlay) {
+                const float ts = std::max(1.0f, std::round(density));
+                vs.drawDebug(renderer, screen, ts);
+                DrawText(renderer, 8 * density, 8 * density,
+                         "VIEW " + std::to_string(vs.view().id) + " \"" + vs.view().name + "\"  (D: hide outlines)", ts * 1.5f);
+            }
         }
         if (!opt.shot.empty()) {
             const bool ok = SaveScreenshot(renderer, opt.shot);

@@ -67,6 +67,23 @@ void Decode(Pane& p) {
         s.sound = uint32_t(rd32(c + 28));
         s.color = c[32];
         p.spin = s;
+    } else if (p.cls == 8016 && p.data.size() >= 21) {
+        CheckboxDef b;
+        b.strList = uint32_t(rd32(c));
+        b.strIndex = uint32_t(rd32(c + 4));
+        b.style = c[8];
+        b.font = c[9];
+        b.color = c[10];
+        b.checkedColor = c[11];
+        b.align = c[12];
+        b.image = uint32_t(rd32(c + 13));
+        b.sound = uint32_t(rd32(c + 17));
+        p.checkbox = b;
+    } else if (p.cls == 8028 && p.data.size() >= 20) {
+        p.readout = ReadoutDef{uint32_t(rd32(c)), uint32_t(rd32(c + 4)), uint32_t(rd32(c + 8)), uint32_t(rd32(c + 12)),
+                               uint32_t(rd32(c + 16))};
+    } else if (p.cls == 8009 && p.data.size() >= 4) {
+        p.picture = PictureDef{uint32_t(rd32(c))};
     } else if (p.cls == 8037 && p.data.size() >= 19) {
         SpriteDef s;
         s.a = uint32_t(rd32(c));

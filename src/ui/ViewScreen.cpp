@@ -7,16 +7,30 @@
 
 namespace pax {
 
-bool ViewScreen::load(Assets& assets, uint32_t viewId, int paletteIndex, std::string* err) {
+bool ViewScreen::load(Assets& assets, uint32_t viewId, int paletteIndex, std::string* err, uint32_t background) {
     assets_ = &assets;
     paletteIndex_ = paletteIndex;
     auto v = LoadView(assets.viewData(), viewId, err);
     if (!v) return false;
     view_ = std::move(*v);
+    if (background) view_.background = background;
+    pictures_.clear();
+    custom_.clear();
     hover_ = 0;
     labelText_.clear();
     anims_.clear();
     return true;
+}
+
+void ViewScreen::setPicture(uint32_t id, const std::string& archive, uint32_t image) { pictures_[id] = {archive, image}; }
+
+void ViewScreen::setChecked(uint32_t id, bool on) {
+    if (Pane* p = FindPane(view_.panes, id); p && p->checkbox) p->checkbox->checked = on;
+}
+
+bool ViewScreen::checked(uint32_t id) {
+    Pane* p = FindPane(view_.panes, id);
+    return p && p->checkbox && p->checkbox->checked;
 }
 
 void ViewScreen::setVisible(uint32_t id, bool v) {
@@ -148,6 +162,12 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             cd->second(s, p, x, y);
         } else if (p.caption) {
             drawCaption(s, p, x, y);
+        } else if (p.checkbox) {
+            drawCheckbox(s, p, x, y);
+        } else if (auto pic = pictures_.find(p.id); pic != pictures_.end()) {
+            if (auto* img = assets_->image(pic->second.first, pic->second.second)) s.blit(*img, x, y);
+        } else if (p.readout) {
+            if (auto t = labelText_.find(p.id); t != labelText_.end()) drawReadout(s, p, x, y, t->second);
         } else if (p.spin) {
             drawSpin(s, p, x, y);
         } else if (p.button) {
@@ -158,7 +178,7 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             const std::string& text = assets_->strings().get(b.strList, b.strIndex);
             int tx = x + b.anchorX;
             if (b.align == 1) tx -= font.measure(text, bold) / 2;
-            font.draw(s, text, tx, y + b.anchorY, p.id == hover_ ? b.hoverColor : b.color, bold);
+            font.draw(s, text, tx, y + b.anchorY, p.id == hover_ || b.hilite ? b.hoverColor : b.color, bold);
         } else if (auto it = labelText_.find(p.id); it != labelText_.end()) {
             if (p.label) {
                 bool bold = false;
@@ -206,9 +226,49 @@ void ViewScreen::drawSpin(Screen& s, const Pane& p, int x, int y) {
     }
     if (!p.enabled) return;
     const Font& font = assets_->fonts().byId(0x80);  // FUN_004640f0(0x80) → pft9
-    const std::string text = std::to_string(d.value);
+    std::string text = std::to_string(d.value);
+    if (d.textList) text = assets_->strings().get(d.textList, uint32_t(d.value - d.min));  // FUN_0040ae50
     const int baseline = y + p.rect.h / 2 + font.height() / 2 - (font.height() - font.ascent()) + 1;
     font.draw(s, text, x + p.rect.w / 2 - font.measure(text) / 2, baseline, d.color);
+}
+
+// FUN_0040d380: box image (+100 when checked) then the label right of it, baseline = bottom - descent - 1.
+void ViewScreen::drawCheckbox(Screen& s, const Pane& p, int x, int y) {
+    const CheckboxDef& c = *p.checkbox;
+    const bool on = c.checked && p.enabled;
+    const IndexedImage* box = assets_->image("Main", c.image + (on ? 100 : 0));
+    if (box) s.blit(*box, x, y);
+    const std::string& text = assets_->strings().get(c.strList, c.strIndex);
+    if (text.empty()) return;
+    const Font& font = assets_->fonts().byId(c.font);
+    const bool bold = c.style & 1;
+    const uint8_t color = p.enabled ? (on ? c.checkedColor : c.color) : 10;
+    const int baseline = y + p.rect.h - (font.height() - font.ascent(bold)) - 1;
+    font.draw(s, text, x + (box ? box->width : 0) + 1, baseline, color, bold);
+}
+
+void ViewScreen::drawReadout(Screen& s, const Pane& p, int x, int y, const std::string& text) {
+    const ReadoutDef& r = *p.readout;
+    const Font& font = assets_->fonts().byId(int(r.font));
+    const bool bold = r.style & 1;
+    const int w = font.measure(text, bold);
+    int tx = x;
+    if (r.align == 1) tx = x + p.rect.w / 2 - w / 2;
+    else if (r.align == 2) tx = x + p.rect.w - w;
+    const int baseline = y + p.rect.h - (font.height() - font.ascent(bold));
+    if (r.style & 4) font.draw(s, text, tx + 1, baseline + 1, uint8_t(r.shadowColor), bold);
+    font.draw(s, text, tx, baseline, uint8_t(r.color), bold);
+}
+
+Pane* ViewScreen::checkboxAt(std::vector<Pane>& panes, int ox, int oy, int gx, int gy) {
+    for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
+        Pane& p = *it;
+        if (!p.visible) continue;
+        const int x = ox + p.rect.x, y = oy + p.rect.y;
+        if (Pane* c = checkboxAt(p.children, x, y, gx, gy)) return c;
+        if (p.checkbox && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) return &p;
+    }
+    return nullptr;
 }
 
 // ---- hit testing ----------------------------------------------------------------------------
@@ -290,6 +350,12 @@ void ViewScreen::mouseDrag(int gx, int gy) {
 }
 
 void ViewScreen::mouseDown(int gx, int gy) {
+    if (Pane* cb = checkboxAt(view_.panes, view_.rect.x, view_.rect.y, gx, gy)) {
+        if (sound_ && cb->checkbox->sound) sound_->play(int(cb->checkbox->sound));
+        cb->checkbox->checked = !cb->checkbox->checked;
+        messages_.push_back(cb->id);
+        return;
+    }
     Rect abs;
     if (Pane* sp = paneAt(view_.panes, view_.rect.x, view_.rect.y, gx, gy, &abs)) {
         const int part = spinPart(*sp, gx - abs.x, gy - abs.y);

@@ -17,7 +17,11 @@ namespace pax {
 
 class ViewScreen {
 public:
-    bool load(Assets& assets, uint32_t viewId, int paletteIndex, std::string* err = nullptr);
+    // background: PPIC id from Main.img; 0 = the view's own. Screens set it explicitly (FUN_004a4090).
+    bool load(Assets& assets, uint32_t viewId, int paletteIndex, std::string* err = nullptr, uint32_t background = 0);
+    void setPicture(uint32_t paneId, const std::string& archive, uint32_t image);
+    void setChecked(uint32_t paneId, bool on);
+    bool checked(uint32_t paneId);
     ViewDef& view() { return view_; }
     int paletteIndex() const { return paletteIndex_; }
 
@@ -52,6 +56,7 @@ public:
     void play(uint32_t paneId, int startFrame, bool loop);
     void playReverse(uint32_t paneId, int startFrame, bool loop);  // startFrame 0 = last frame
     int frame(uint32_t paneId) const;
+    void resetSprite(uint32_t paneId) { anims_.erase(paneId); }  // back to rest (frame 0, not drawn)
     // Advance animations; returns ids of sprites that finished this tick.
     std::vector<uint32_t> update(uint64_t ticksMs);
 
@@ -66,6 +71,9 @@ private:
     void drawText(Screen& s, const Pane& p, int x, int y, const std::string& text);
     void drawCaption(Screen& s, const Pane& p, int x, int y);
     void drawSpin(Screen& s, const Pane& p, int x, int y);
+    void drawCheckbox(Screen& s, const Pane& p, int x, int y);
+    void drawReadout(Screen& s, const Pane& p, int x, int y, const std::string& text);
+    Pane* checkboxAt(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
     int spinPart(const Pane& p, int px, int py) const;  // FUN_0040b220: 1 up, 2 down, 5 value
     void spinStep(Pane& p, int part);
     Pane* paneAt(std::vector<Pane>& panes, int ox, int oy, int gx, int gy, Rect* abs);
@@ -84,6 +92,7 @@ private:
     uint64_t spinLast_ = 0, spinDelay_ = 500;
     std::vector<uint32_t> messages_;
     std::map<uint32_t, CustomDraw> custom_;
+    std::map<uint32_t, std::pair<std::string, uint32_t>> pictures_;
     Sound* sound_ = nullptr;
     std::map<uint32_t, std::string> labelText_;
     std::map<uint32_t, Anim> anims_;

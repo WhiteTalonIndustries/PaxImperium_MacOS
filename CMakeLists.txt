@@ -25,7 +25,9 @@ add_executable(PaxImperia MACOSX_BUNDLE
   src/ui/ViewScreen.cpp
   src/ui/SpeciesScreen.cpp
   src/ui/GameSetupScreen.cpp
+  src/ui/DesignerScreen.cpp
   src/core/Settings.cpp
+  src/game/SpeciesDesign.cpp
   src/media/Movie.mm
   src/media/Music.mm
   src/media/Sound.cpp

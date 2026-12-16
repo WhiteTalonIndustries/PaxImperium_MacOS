@@ -4,6 +4,8 @@
 #include <map>
 #include <string>
 
+#include "game/SpeciesDesign.h"
+
 namespace pax {
 
 class Settings {
@@ -22,7 +24,8 @@ private:
 
 // Choices made in the new-game screens, handed to game creation.
 struct NewGameSettings {
-    int species = 0;        // index into Assets::species()
+    int species = 0;        // stock index, or -1 for a custom design
+    SpeciesDesign design;   // the chosen species (stock copy or the player's design)
     std::string empireName;
     int stars = 20, opponents = 15, difficulty = 3;
     int fleet = 0, flag = 0;

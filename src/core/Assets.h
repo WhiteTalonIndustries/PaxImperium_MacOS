@@ -7,19 +7,15 @@
 #include <vector>
 
 #include "gfx/Font.h"
+#include "game/SpeciesDesign.h"
 #include "gfx/Image.h"
 #include "res/ResFile.h"
 #include "res/Strings.h"
 
 namespace pax {
 
-// RACE resources in Data/GameData: a serialized class-7105 object.
-//   u32 class (7105), u32 id, u16 len + name, u16 len + description, trait data (not decoded yet).
-struct Species {
-    uint32_t id = 0;
-    std::string name, description;
-    std::vector<uint8_t> traits;
-};
+// RACE resources in Data/GameData: u32 class (7105), u32 id, then a SpeciesDesign body.
+using Species = SpeciesDesign;
 
 class Assets {
 public:

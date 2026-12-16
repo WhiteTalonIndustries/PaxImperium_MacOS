@@ -126,10 +126,54 @@ fleet and flag are kept in preferences.
   [right image] (+100 pressed, +200 disabled). Click steps ±1 with sound and sound+100, and holding repeats
   after 500 ms then every 25 ms. Dragging the middle scrubs the value. The value is drawn centred in pft9.
 
-## RACE — species (`Data/GameData`, 8 records)
-A serialized class-7105 object: `u32 class, u32 id, u16 len + name, u16 len + description, trait data`.
-1 Humans, 2 Kar'Tsoran, 3 Gorak, 4 Yssla, 5 Schreki, 6 Tekari, 7 D'naren, 8 Kybus (tube order).
-The trait bytes are not decoded yet (they include signed values such as −2, +5, −3).
+## Species templates — RACE (`Data/GameData`) and custom species (`Data/SpecData`)
+One class (reader `FUN_00472730`, writer `FUN_004728f0`, defaults `FUN_004725e0`, cost `FUN_00472a70`):
+```
+u32 id, u16 len + name, u16 len + description, u32 portrait (0..17 → Advisors.img (n+1)·1000),
+u32 temperature (160/130/100/70/40/10 = Very Hot..Very Cold), u32 tolerance (20/40/60),
+4 × u8 atmosphere   (Carbon Dioxide, Methane Ammonia, Oxygen Nitrogen, Sulfur Dioxide)
+5 × u8 physical     (Anaerobic, Subterranean, Psychic, Predator, Aquatic)
+7 × u8 cultural     (Warrior, Scientist, Politician, Spy, Builder, Nomad, Merchant)
+5 × s8 characteristics −5..+5 (Research, Reproduction, Construction, Espionage, Finance; shown 50%..150%)
+5 × s8 research levels −1..+1 (Weapons, Shielding, Ship, Colonial, Space; shown Low/Normal/High)
+```
+- RACE resources prefix this with u32 class 7105; SpecData is `u16 'II'` followed by records.
+- **Cost** (budget 10): atmospheres cost (count − 1) unless Anaerobic; physical traits cost 5/5/3/2/2;
+  cultural traits cost 2 each; plus the sum of all 10 signed values. All 8 stock species cost exactly 10.
+  A template over budget is reset to defaults on load.
+- Stock species: Humans, Kar'Tsoran, Gorak, Yssla, Schreki, Tekari, D'naren, Kybus (tube order).
+
+## Player Design Window — screen 9 (`FUN_00486970`, view 11300, palette 4, background 25000)
+Listener `FUN_004873f0`:
+
+| Message | Control | Action |
+|---|---|---|
+| 11301 | CANCEL | sound 37000, screen 8 |
+| 11302 | CLEAR | reset to defaults |
+| 11303 | ACCEPT | append to SpecData (`FUN_004879a0`), sound 36900, screen 10 |
+| 11304 / 11305 | portrait arrows | previous / next portrait (wraps 0..17) |
+| 11306–11321 | trait checkboxes | toggle |
+| 11322–11331 | spinners | set the value |
+| 11332–11337 | temperature buttons | radio |
+
+- Unchecking the last atmosphere auto-checks its partner: CO₂↔Methane, Oxygen↔Sulfur (`FUN_00487280`).
+- Anaerobic hides the atmosphere boxes and their cost column; Subterranean disables temperature and hides
+  the marker (`FUN_00487ff0`). Marker x = 0x18b + (temperature + 75) × 0.6 (`FUN_00487780`).
+- ACCEPT is enabled when cost ≤ 10 and name and description are non-empty. Name is at most 11 characters,
+  description at most 512. A new design starts as "Unnamed".
+- Spinners show text through a runtime STR# list (+0xc8): 11302 = percentages, 11301 = Low/Normal/High.
+- The species screen's Design (11105) passes the current stock or custom species as the template.
+  Stock/Custom (11802/11803) switch modes; the arrows cycle; Delete (11104) removes a custom species and
+  rewrites SpecData. In custom mode the centre shows hologram 11038 (states 6 → 7 → 8).
+
+### More control classes
+- **8016 checkbox** (`FUN_0040d380` / `FUN_0040d260`): u32 STR# list, u32 index, u8 style, u8 font,
+  u8 colour, u8 checked colour, u8 align, u32 image (+100 when checked), u32 sound. Toggles on mouse-down.
+- **8028 readout** (`FUN_00447440`): u32 style, u32 align, u32 font, u32 colour, u32 shadow colour (stored in
+  that order: 0x50, 0x58, 0x60, 0x54, 0x5c). Text is set at runtime.
+- **8009 picture**: image chosen at runtime from an archive index (`FUN_00469bc0`: 0 Main, 1 Universe,
+  2 Combat, 3 Ships, 4 Infra, 5 Advisors, 6 Tech, 7 Empire).
+- Screens set their background explicitly (`FUN_004a4090`); it can differ from the view's own id.
 
 ## STR# — string lists (`Data/StrData`, 356 lists)
 `u32 ?(0x3ED), u32 count, u32 byte_size, count × {u16 len, Mac Roman bytes}`.

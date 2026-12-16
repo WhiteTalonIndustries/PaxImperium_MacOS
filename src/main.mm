@@ -21,6 +21,7 @@
 #include "ui/MainMenu.h"
 #include "ui/SpeciesScreen.h"
 #include "ui/GameSetupScreen.h"
+#include "ui/DesignerScreen.h"
 #include "core/Settings.h"
 #include "ui/ViewScreen.h"
 
@@ -42,7 +43,9 @@ struct Options {
     int viewPalette = 0;
     bool debug = false;
     bool soundCheck = false;
+    bool speciesDump = false;
     int simMs = 0;
+    bool custom = false;   // --custom: species screen starts in custom mode (tests)
     int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms         // --sim-ms N: advance animations N ms before a --shot
 };
 
@@ -67,8 +70,10 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--sound-check") {
             o.soundCheck = true;
         }
+        else if (a == "--species-dump") o.speciesDump = true;
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
+        else if (a == "--custom") o.custom = true;
         else if (a == "--help" || a == "-h") {
             std::printf("usage: PaxImperia [--data DIR] [--skip-movies] [--menu 0|1] [--browser] [--debug]\n"
                         "                  [--view ID --vpal N]\n"
@@ -115,6 +120,22 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (opt.speciesDump) {
+        for (const auto& sp : assets.species()) {
+            std::printf("%-11s pic %2d temp %3d tol %d cost %2d  atm", sp.name.c_str(), sp.portrait, sp.temperature, sp.tolerance, sp.cost());
+            for (bool b : sp.atmosphere) std::printf(" %d", b);
+            std::printf("  phys");
+            for (bool b : sp.physical) std::printf(" %d", b);
+            std::printf("  cult");
+            for (bool b : sp.cultural) std::printf(" %d", b);
+            std::printf("  char");
+            for (int v : sp.characteristics) std::printf(" %+d", v);
+            std::printf("  res");
+            for (int v : sp.research) std::printf(" %+d", v);
+            std::printf("\n");
+        }
+        return 0;
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -165,15 +186,21 @@ int main(int argc, char** argv) {
     bool inSpecies = false;
     GameSetupScreen setup;
     bool inSetup = false;
+    DesignerScreen designer;
+    bool inDesigner = false;
+    const std::string specDataPath = opt.dataDir + "/SpecData";
     auto openSpecies = [&] {  // screen 8; FUN_00488530 → FUN_00485620(3)
-        if (!species.init(assets, opt.shot.empty() ? &sound : nullptr)) { std::fprintf(stderr, "failed to load species window\n"); return; }
+        if (!species.init(assets, opt.shot.empty() ? &sound : nullptr, specDataPath)) { std::fprintf(stderr, "failed to load species window\n"); return; }
         inSpecies = true;
+        inDesigner = false;
+        SDL_StopTextInput(window);
         if (opt.shot.empty()) music.playTrack(3);
     };
     auto openSetup = [&] {  // screen 10; FUN_00441da0
         if (!setup.init(assets, opt.shot.empty() ? &sound : nullptr, settings, newGame)) { std::fprintf(stderr, "failed to load game setup\n"); return; }
         if (inSpecies) species.leave();
         inSpecies = false;
+        inDesigner = false;
         inSetup = true;
         SDL_StartTextInput(window);
     };
@@ -183,18 +210,28 @@ int main(int argc, char** argv) {
         inSetup = false;
         SDL_StopTextInput(window);
     };
+    auto openDesigner = [&](const SpeciesDesign& templ, int editing) {  // screen 9; FUN_00486970
+        if (!designer.init(assets, opt.shot.empty() ? &sound : nullptr, templ, editing)) { std::fprintf(stderr, "failed to load designer\n"); return; }
+        if (inSpecies) species.leave();
+        inSpecies = false;
+        inDesigner = true;
+        SDL_StartTextInput(window);
+    };
     auto backToMenu = [&] {
         if (inSpecies) species.leave();
         leaveSetup();
-        inSpecies = inSubScreen = false;
+        inSpecies = inSubScreen = inDesigner = false;
+        SDL_StopTextInput(window);
         if (opt.shot.empty()) music.playTrack(2);
     };
     if (opt.view == 11000) openSpecies();
     else if (opt.view == 10000) openSetup();
+    else if (opt.view == 11300) openDesigner(assets.species().empty() ? SpeciesDesign{} : assets.species()[0], -1);
     else if (opt.view >= 0) openView(uint32_t(opt.view), opt.viewPalette);
     if (inSpecies)
         for (int t = 0; t <= opt.simMs; t += 16) {
             if (t == 2000 && opt.tube >= 0) species.hoverTube(opt.tube);
+            if (t == 0 && opt.custom) species.setCustomMode(true);
             species.update(uint64_t(t));
         }
     Movie movie;
@@ -242,13 +279,15 @@ int main(int argc, char** argv) {
                     SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
                 else if (k == SDLK_F1) showBrowser = !showBrowser;
                 else if (k == SDLK_D && !showBrowser) debugOverlay = !debugOverlay;
-                else if ((inSubScreen || inSpecies || inSetup) && k == SDLK_ESCAPE) backToMenu();
+                else if ((inSubScreen || inSpecies || inSetup || inDesigner) && k == SDLK_ESCAPE) backToMenu();
                 else if (inSetup) setup.key(k);
+                else if (inDesigner) designer.key(k);
                 else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
                 else if (showBrowser) browser.key(k, e.key.mod, screen);
                 else if (!inSubScreen && !inSpecies) act = menu.key(k);
-            } else if (e.type == SDL_EVENT_TEXT_INPUT && inSetup) {
-                setup.textInput(e.text.text);
+            } else if (e.type == SDL_EVENT_TEXT_INPUT && (inSetup || inDesigner)) {
+                if (inSetup) setup.textInput(e.text.text);
+                else designer.textInput(e.text.text);
             } else if (!showBrowser && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                                         e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
                 int gx, gy;
@@ -262,9 +301,29 @@ int main(int argc, char** argv) {
                         else if (left) {
                             const auto a = species.mouseUp(gx, gy);
                             if (a == SpeciesScreen::Action::Back) backToMenu();  // FUN_00488840 → screen 1
-                            else if (a == SpeciesScreen::Action::Accept && species.selected() >= 0) {  // FUN_00488720
-                                newGame.species = species.selected();
+                            else if (a == SpeciesScreen::Action::Design)  // FUN_00488bb0 → screen 9
+                                openDesigner(species.chosen(), species.customIndex());
+                            else if (a == SpeciesScreen::Action::Accept) {  // FUN_00488720
+                                newGame.species = species.customIndex() >= 0 ? -1 : species.selected();
+                                newGame.design = species.chosen();
                                 sound.play(37100);  // "Species selected"
+                                openSetup();
+                            }
+                        }
+                    } else if (inDesigner) {
+                        if (e.type == SDL_EVENT_MOUSE_MOTION) designer.mouseMove(gx, gy);
+                        else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) designer.mouseDown(gx, gy);
+                        else if (left) {
+                            const auto a = designer.mouseUp(gx, gy);
+                            if (a == DesignerScreen::Action::Cancel) openSpecies();  // FUN_004873f0: 0x2c25 → screen 8
+                            else if (a == DesignerScreen::Action::Accept) {        // 0x2c27: save, then screen 10
+                                auto list = SpeciesDesign::LoadSpecData(specDataPath);
+                                const int ed = designer.editing();
+                                if (ed >= 0 && ed < int(list.size())) list[ed] = designer.design();
+                                else list.push_back(designer.design());
+                                SpeciesDesign::SaveSpecData(specDataPath, list);
+                                newGame.species = -1;
+                                newGame.design = designer.design();
                                 openSetup();
                             }
                         }
@@ -275,8 +334,8 @@ int main(int argc, char** argv) {
                             const auto a = setup.mouseUp(gx, gy);
                             if (a == GameSetupScreen::Action::Back) { leaveSetup(); openSpecies(); }  // screen 8
                             else if (a == GameSetupScreen::Action::Start)
-                                std::fprintf(stderr, "START: species %d, name '%s', stars %d, opponents %d, difficulty %d, fleet %d, flag %d\n",
-                                             newGame.species, newGame.empireName.c_str(), newGame.stars, newGame.opponents,
+                                std::fprintf(stderr, "START: species '%s' (%d), name '%s', stars %d, opponents %d, difficulty %d, fleet %d, flag %d\n",
+                                             newGame.design.name.c_str(), newGame.species, newGame.empireName.c_str(), newGame.stars, newGame.opponents,
                                              newGame.difficulty, newGame.fleet, newGame.flag);
                         }
                     } else if (inSubScreen) {
@@ -317,7 +376,9 @@ int main(int argc, char** argv) {
             DrawText(renderer, 8 * density, oh - 16 * ts,
                      "F1 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
         } else {
-            ViewScreen& vs = inSpecies ? species.view() : inSetup ? setup.view() : inSubScreen ? subScreen : menu.view();
+            ViewScreen& vs = inSpecies ? species.view() : inSetup ? setup.view() : inDesigner ? designer.view()
+                           : inSubScreen ? subScreen : menu.view();
+            if (inDesigner) designer.update(SDL_GetTicks());
             if (inSpecies && opt.shot.empty()) species.update(SDL_GetTicks());
             if (inSetup) setup.update(SDL_GetTicks());
             vs.draw(screen, SDL_GetTicks());

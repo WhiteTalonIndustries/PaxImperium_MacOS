@@ -24,6 +24,7 @@ struct ButtonDef {
     uint8_t font = 0;                // game font id, see Fonts::byId
     int anchorX = 0, anchorY = 0;    // text origin relative to the pane: x, baseline
     uint32_t sound = 0;
+    bool hilite = false;             // runtime: shown selected (FUN_0040c550), e.g. radio choices
 };
 
 // Class 8017: text field filled at runtime (reader FUN_00492db0).
@@ -60,7 +61,24 @@ struct SpinDef {
     uint32_t leftImage = 0, rightImage = 0, middleImage = 0;  // +100 pressed, +200 disabled
     uint32_t sound = 0;   // up; sound+100 = down
     uint8_t color = 0;    // value text colour (font id 0x80 → pft9)
+    uint32_t textList = 0;  // runtime (+0xc8): if set, show STR#[textList][value - min] instead of the number
 };
+
+// Class 8016: checkbox with STR# label (reader FUN_0040d0c0, draw FUN_0040d380, click FUN_0040d260).
+// Toggles on mouse-down, playing its sound; image+100 when checked.
+struct CheckboxDef {
+    uint32_t strList = 0, strIndex = 0;
+    uint8_t style = 0, font = 0, color = 0, checkedColor = 0, align = 0;
+    uint32_t image = 0, sound = 0;
+    bool checked = false;  // runtime (+0x59)
+};
+
+// Class 8028: text readout whose text is set at runtime (reader FUN_004473a0, draw FUN_00447440).
+// Same text model as captions: style bits (1 bold, 4 shadow), align 0/1/2, baseline = bottom - descent.
+struct ReadoutDef { uint32_t style = 0, align = 0, font = 0, color = 0, shadowColor = 0; };
+
+// Class 8009: picture pane; image set at runtime (archive index via FUN_00469bc0).
+struct PictureDef { uint32_t image = 0; };
 
 struct Pane {
     int32_t cls = 0;
@@ -75,6 +93,9 @@ struct Pane {
     std::optional<SpriteDef> sprite;
     std::optional<CaptionDef> caption;
     std::optional<SpinDef> spin;
+    std::optional<CheckboxDef> checkbox;
+    std::optional<ReadoutDef> readout;
+    std::optional<PictureDef> picture;
 };
 
 struct ViewDef {

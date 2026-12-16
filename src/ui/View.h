@@ -43,6 +43,25 @@ struct SpriteDef {
     uint8_t b0 = 0, b1 = 0;
 };
 
+// Class 8025: static caption from a STR# list (reader FUN_00447690, draw FUN_004477e0).
+struct CaptionDef {
+    uint32_t strList = 0, strIndex = 0;
+    uint32_t style = 0;   // text mode bits: 1 = bold, 4 = drop shadow (FUN_0043bb00)
+    uint32_t align = 0;   // 0 left, 1 centre, 2 right; baseline = pane bottom - font descent
+    uint32_t font = 0;    // game font id
+    uint32_t color = 0;   // disabled panes draw in colour 10
+    uint32_t shadowColor = 0;
+};
+
+// Class 8027: numeric spinner [◀ value ▶] (reader FUN_0040a850, draw FUN_0040ae50, mouse FUN_0040ab50/ac20).
+struct SpinDef {
+    uint32_t message = 0;
+    int value = 0, min = 0, max = 0;
+    uint32_t leftImage = 0, rightImage = 0, middleImage = 0;  // +100 pressed, +200 disabled
+    uint32_t sound = 0;   // up; sound+100 = down
+    uint8_t color = 0;    // value text colour (font id 0x80 → pft9)
+};
+
 struct Pane {
     int32_t cls = 0;
     uint32_t id = 0;
@@ -54,6 +73,8 @@ struct Pane {
     std::optional<ButtonDef> button;
     std::optional<LabelDef> label;
     std::optional<SpriteDef> sprite;
+    std::optional<CaptionDef> caption;
+    std::optional<SpinDef> spin;
 };
 
 struct ViewDef {

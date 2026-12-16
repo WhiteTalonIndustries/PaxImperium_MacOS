@@ -1,6 +1,8 @@
 #include "ui/ViewScreen.h"
 
 #include <algorithm>
+#include <string>
+#include <utility>
 #include <cstdio>
 
 namespace pax {
@@ -56,6 +58,12 @@ int ViewScreen::frame(uint32_t id) const {
 
 std::vector<uint32_t> ViewScreen::update(uint64_t ms) {
     now_ = ms;
+    if (spinPane_ && (spinPressedPart_ == 1 || spinPressedPart_ == 2) && spinPart_ == spinPressedPart_ &&
+        ms - spinLast_ >= spinDelay_) {
+        spinLast_ = ms;
+        spinDelay_ = 25;
+        if (Pane* p = FindPane(view_.panes, spinPane_)) spinStep(*p, spinPressedPart_);
+    }
     std::vector<uint32_t> done;
     for (auto& [id, a] : anims_) {
         if (!a.playing) continue;
@@ -136,6 +144,12 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             auto it = anims_.find(p.id);
             if (it != anims_.end() && (it->second.playing || it->second.frame != 0))
                 pending_.push_back({it->second.seq, x, y, p.sprite->firstImage + uint32_t(it->second.frame)});
+        } else if (auto cd = custom_.find(p.id); cd != custom_.end()) {
+            cd->second(s, p, x, y);
+        } else if (p.caption) {
+            drawCaption(s, p, x, y);
+        } else if (p.spin) {
+            drawSpin(s, p, x, y);
         } else if (p.button) {
             const ButtonDef& b = *p.button;
             if (auto* img = assets_->image("Main", b.image)) s.blit(*img, x, y);
@@ -160,6 +174,43 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
     }
 }
 
+void ViewScreen::drawCaption(Screen& s, const Pane& p, int x, int y) {
+    const CaptionDef& c = *p.caption;
+    const std::string& text = assets_->strings().get(c.strList, c.strIndex);
+    const Font& font = assets_->fonts().byId(int(c.font));
+    const bool bold = c.style & 1;
+    const uint8_t color = p.enabled ? uint8_t(c.color) : 10;
+    const int baseline = y + p.rect.h - (font.height() - font.ascent(bold));
+    int tx = x;
+    if (c.align == 1) tx = x + p.rect.w / 2 - font.measure(text, bold) / 2;
+    else if (c.align == 2) tx = x + p.rect.w - font.measure(text, bold);
+    if (c.style & 4) font.draw(s, text, tx + 1, baseline + 1, uint8_t(c.shadowColor), bold);
+    font.draw(s, text, tx, baseline, color, bold);
+}
+
+void ViewScreen::drawSpin(Screen& s, const Pane& p, int x, int y) {
+    const SpinDef& d = *p.spin;
+    const bool live = p.id == spinPane_;
+    const int pressed = live && spinPart_ == spinPressedPart_ ? spinPart_ : 0;
+    auto img = [&](uint32_t id) { return assets_->image("Main", id); };
+    const uint32_t off = p.enabled ? 0 : 200;
+    const IndexedImage* l = img(d.leftImage + (pressed == 2 ? 100 : off));
+    const IndexedImage* m = img(d.middleImage + off);
+    if (!m) m = img(d.middleImage);
+    const IndexedImage* r = img(d.rightImage + (pressed == 1 ? 100 : off));
+    int cx = x;
+    for (const IndexedImage* i : {l, m, r}) {
+        if (!i) continue;
+        s.blit(*i, cx, y);
+        cx += i->width;
+    }
+    if (!p.enabled) return;
+    const Font& font = assets_->fonts().byId(0x80);  // FUN_004640f0(0x80) → pft9
+    const std::string text = std::to_string(d.value);
+    const int baseline = y + p.rect.h / 2 + font.height() / 2 - (font.height() - font.ascent()) + 1;
+    font.draw(s, text, x + p.rect.w / 2 - font.measure(text) / 2, baseline, d.color);
+}
+
 // ---- hit testing ----------------------------------------------------------------------------
 
 uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int gy) {
@@ -175,7 +226,83 @@ uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int g
 
 uint32_t ViewScreen::buttonAt(int gx, int gy) { return hit(view_.panes, view_.rect.x, view_.rect.y, gx, gy); }
 
+Pane* ViewScreen::paneAt(std::vector<Pane>& panes, int ox, int oy, int gx, int gy, Rect* abs) {
+    for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
+        Pane& p = *it;
+        if (!p.visible) continue;
+        const int x = ox + p.rect.x, y = oy + p.rect.y;
+        if (Pane* c = paneAt(p.children, x, y, gx, gy, abs)) return c;
+        if (p.spin && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) {
+            *abs = {x, y, p.rect.w, p.rect.h};
+            return &p;
+        }
+    }
+    return nullptr;
+}
+
+SpinDef* ViewScreen::spin(uint32_t id) {
+    Pane* p = FindPane(view_.panes, id);
+    return p && p->spin ? &*p->spin : nullptr;
+}
+
+// Part layout from FUN_0040a910: [left image][middle image][right image] from the pane's left edge.
+int ViewScreen::spinPart(const Pane& p, int px, int py) const {
+    const SpinDef& s = *p.spin;
+    auto w = [&](uint32_t id) { const IndexedImage* i = assets_->image("Main", id); return i ? i->width : 0; };
+    auto h = [&](uint32_t id) { const IndexedImage* i = assets_->image("Main", id); return i ? i->height : 0; };
+    const int l = w(s.leftImage), m = w(s.middleImage), r = w(s.rightImage);
+    if (px >= 0 && px < l && py >= 0 && py < h(s.leftImage)) return 2;
+    if (px >= l + m && px < l + m + r && py >= 0 && py < h(s.rightImage)) return 1;
+    if (px >= l && px < l + m && py >= 0 && py < h(s.middleImage)) return 5;
+    return 0;
+}
+
+void ViewScreen::spinStep(Pane& p, int part) {
+    SpinDef& s = *p.spin;
+    if (part == 1 && s.value < s.max) {
+        ++s.value;
+        if (sound_ && s.sound) sound_->play(int(s.sound));
+        messages_.push_back(p.id);
+    } else if (part == 2 && s.value > s.min) {
+        --s.value;
+        if (sound_ && s.sound) sound_->play(int(s.sound) + 100);
+        messages_.push_back(p.id);
+    }
+}
+
+void ViewScreen::mouseDrag(int gx, int gy) {
+    if (!spinPane_) return;
+    Pane* p = FindPane(view_.panes, spinPane_);
+    if (!p || !p->spin) return;
+    SpinDef& s = *p->spin;
+    if (spinPressedPart_ == 5) {  // drag the value horizontally, one step per pixel
+        const int v = std::clamp(dragStartValue_ + (gx - dragStartX_), s.min, s.max);
+        if (v != s.value) {
+            if (sound_ && s.sound) sound_->play(int(s.sound) + (v > s.value ? 0 : 100));
+            s.value = v;
+            messages_.push_back(p->id);
+        }
+        return;
+    }
+    Rect abs;
+    Pane* under = paneAt(view_.panes, view_.rect.x, view_.rect.y, gx, gy, &abs);
+    spinPart_ = under == p ? spinPart(*p, gx - abs.x, gy - abs.y) : 0;
+}
+
 void ViewScreen::mouseDown(int gx, int gy) {
+    Rect abs;
+    if (Pane* sp = paneAt(view_.panes, view_.rect.x, view_.rect.y, gx, gy, &abs)) {
+        const int part = spinPart(*sp, gx - abs.x, gy - abs.y);
+        if (part) {
+            spinPane_ = sp->id;
+            spinPart_ = spinPressedPart_ = part;
+            spinLast_ = now_;
+            spinDelay_ = 500;  // first repeat after 500 ms, then every 25 ms
+            if (part == 5) { dragStartX_ = gx; dragStartValue_ = sp->spin->value; }
+            else spinStep(*sp, part);
+            return;
+        }
+    }
     pressed_ = buttonAt(gx, gy);
     if (!pressed_ || !sound_) return;
     if (Pane* p = FindPane(view_.panes, pressed_); p && p->button && p->button->sound)
@@ -183,6 +310,11 @@ void ViewScreen::mouseDown(int gx, int gy) {
 }
 
 uint32_t ViewScreen::mouseUp(int gx, int gy) {
+    if (spinPane_) {
+        spinPane_ = 0;
+        spinPart_ = spinPressedPart_ = 0;
+        return 0;
+    }
     const uint32_t id = pressed_;
     pressed_ = 0;
     if (!id || buttonAt(gx, gy) != id) return 0;

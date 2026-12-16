@@ -3,6 +3,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -30,6 +31,13 @@ public:
     void mouseDown(int gx, int gy);
     uint32_t mouseUp(int gx, int gy);
     void setSound(Sound* s) { sound_ = s; }
+    void mouseDrag(int gx, int gy);  // spinner value drag
+    // Messages broadcast by controls (spinner changes), like PowerPlant BroadcastMessage.
+    std::vector<uint32_t> takeMessages() { return std::exchange(messages_, {}); }
+    SpinDef* spin(uint32_t paneId);
+    // Screens draw panes whose classes have bespoke drawing (fleet/flag/universe views).
+    using CustomDraw = std::function<void(Screen&, const Pane&, int x, int y)>;
+    void setCustomDraw(uint32_t paneId, CustomDraw fn) { custom_[paneId] = std::move(fn); }
     Sound* sound() const { return sound_; }
     void setLabelText(uint32_t paneId, std::string text) { labelText_[paneId] = std::move(text); }
     void clearLabelText(uint32_t paneId) { labelText_.erase(paneId); }
@@ -56,6 +64,11 @@ private:
     struct PendingSprite { uint64_t seq; int x, y; uint32_t image; };
     void drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, uint64_t ms);
     void drawText(Screen& s, const Pane& p, int x, int y, const std::string& text);
+    void drawCaption(Screen& s, const Pane& p, int x, int y);
+    void drawSpin(Screen& s, const Pane& p, int x, int y);
+    int spinPart(const Pane& p, int px, int py) const;  // FUN_0040b220: 1 up, 2 down, 5 value
+    void spinStep(Pane& p, int part);
+    Pane* paneAt(std::vector<Pane>& panes, int ox, int oy, int gx, int gy, Rect* abs);
     uint32_t hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
     void debugPanes(SDL_Renderer* r, const SDL_FRect& area, std::vector<Pane>& panes, int ox, int oy, float ts);
     uint32_t hit(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
@@ -65,6 +78,12 @@ private:
     int paletteIndex_ = 0;
     uint32_t hover_ = 0;
     uint32_t pressed_ = 0;
+    // spinner tracking (FUN_0040ab50 / FUN_0040ac20)
+    uint32_t spinPane_ = 0;
+    int spinPart_ = 0, spinPressedPart_ = 0, dragStartX_ = 0, dragStartValue_ = 0;
+    uint64_t spinLast_ = 0, spinDelay_ = 500;
+    std::vector<uint32_t> messages_;
+    std::map<uint32_t, CustomDraw> custom_;
     Sound* sound_ = nullptr;
     std::map<uint32_t, std::string> labelText_;
     std::map<uint32_t, Anim> anims_;

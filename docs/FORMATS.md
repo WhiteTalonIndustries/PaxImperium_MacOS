@@ -92,6 +92,40 @@ minimises adjacent-pixel colour difference.
   or `FUN_00409af0(start, loop)` (reverse; start 0 = last frame). At the end it stops on the last frame (or loops)
   and broadcasts its pane id.
 
+- Accept (11800, `FUN_00488720`): stores the chosen species in the new-game settings, plays 37100
+  ("Species selected") and switches to screen 10. Cancel (11801, `FUN_00488840`) goes to screen 1.
+
+## Game Setup — screen 10 (`FUN_00441da0`, view 10000, palette 5, cursor 50)
+Listener `FUN_00442230`:
+
+| Message | Control | Action |
+|---|---|---|
+| 10002 | Number of Stars spinner (20–100) | store the value; regenerate the universe preview (`FUN_00489e60`) |
+| 10003 | Computer Opponents spinner (3–15) | store the value |
+| 10004 | Difficulty spinner (1–5) | store the value |
+| 10100 | START | `FUN_004423f0` |
+| 10101 | CANCEL | screen 8 |
+| 10102 | NEW UNIVERSE | `FUN_00489e80` (regenerate) |
+| 10103 / 10104 | fleet arrows | fleet style −/+ (0–15, wraps) |
+| 10105 / 10106 | flag arrows | flag −/+ (0–29, wraps) |
+
+Panes: 10001 universe preview (class 10001), 10005 empire name (class 8017 is an *edit field*; its first
+field is the maximum length, 15), 10006 fleet (class 10002), 10007 flag (class 10003). Spinner values,
+fleet and flag are kept in preferences.
+- Fleet (`FUN_0043b370`): ships `fleet·1000 + 1101 / 1301 / 1401` from **Combat.img**, left-anchored at
+  x+15 / x+95 / x+180 and vertically centred, over two animated backdrop layers (not ported).
+- Flag (`FUN_00435370`): `3000 + flag` from **Empire.img**, centred.
+- Archive globals: 99bc Main, 99c0 Universe, 99c4 Planets, 99c8 Combat, 99cc Ships, 99d0 Infra,
+  99d4 Advisors, 99d8 Tech, 99dc Empire, then Surface.
+- Picture anchor modes (`FUN_0042f3f0`): 1 left / v-centre, 5 centre, 7 bottom-centre, 0xd right / v-centre, …
+
+### Control classes used here
+- **8025 caption** (`FUN_004477e0`): STR# text; style bit 1 = bold, bit 4 = shadow; align 0 / 1 / 2;
+  baseline = bottom − descent; colour 10 when disabled.
+- **8027 spinner** (`FUN_0040ab50` / `FUN_0040ac20` / `FUN_0040ae50`): parts are [left image][middle image]
+  [right image] (+100 pressed, +200 disabled). Click steps ±1 with sound and sound+100, and holding repeats
+  after 500 ms then every 25 ms. Dragging the middle scrubs the value. The value is drawn centred in pft9.
+
 ## RACE — species (`Data/GameData`, 8 records)
 A serialized class-7105 object: `u32 class, u32 id, u16 len + name, u16 len + description, trait data`.
 1 Humans, 2 Kar'Tsoran, 3 Gorak, 4 Yssla, 5 Schreki, 6 Tekari, 7 D'naren, 8 Kybus (tube order).

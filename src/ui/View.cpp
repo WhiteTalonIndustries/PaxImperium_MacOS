@@ -52,6 +52,21 @@ void Decode(Pane& p) {
     } else if (p.cls == 8017 && p.data.size() >= 10) {
         // reader order: u32 +0x50, u8 +0x54, u8 +0x59 (font), u8 +0x56, +0x57, +0x58, +0x55
         p.label = LabelDef{uint32_t(rd32(c)), c[4], c[5], c[6], c[7], c[8], c[9]};
+    } else if (p.cls == 8025 && p.data.size() >= 28) {
+        p.caption = CaptionDef{uint32_t(rd32(c)), uint32_t(rd32(c + 4)), uint32_t(rd32(c + 8)), uint32_t(rd32(c + 12)),
+                               uint32_t(rd32(c + 16)), uint32_t(rd32(c + 20)), uint32_t(rd32(c + 24))};
+    } else if (p.cls == 8027 && p.data.size() >= 33) {
+        SpinDef s;
+        s.message = uint32_t(rd32(c));
+        s.value = rd32(c + 4);
+        s.min = rd32(c + 8);
+        s.max = rd32(c + 12);
+        s.leftImage = uint32_t(rd32(c + 16));
+        s.rightImage = uint32_t(rd32(c + 20));
+        s.middleImage = uint32_t(rd32(c + 24));
+        s.sound = uint32_t(rd32(c + 28));
+        s.color = c[32];
+        p.spin = s;
     } else if (p.cls == 8037 && p.data.size() >= 19) {
         SpriteDef s;
         s.a = uint32_t(rd32(c));

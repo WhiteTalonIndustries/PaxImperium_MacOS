@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "gfx/Font.h"
 #include "gfx/Image.h"
@@ -11,6 +12,14 @@
 #include "res/Strings.h"
 
 namespace pax {
+
+// RACE resources in Data/GameData: a serialized class-7105 object.
+//   u32 class (7105), u32 id, u16 len + name, u16 len + description, trait data (not decoded yet).
+struct Species {
+    uint32_t id = 0;
+    std::string name, description;
+    std::vector<uint8_t> traits;
+};
 
 class Assets {
 public:
@@ -27,6 +36,7 @@ public:
     const ResFile& viewData() const { return viewData_; }
     const Fonts& fonts() const { return fonts_; }
     const Strings& strings() const { return strings_; }
+    const std::vector<Species>& species() const { return species_; }
 
 private:
     std::map<std::string, ResFile> archives_;
@@ -35,6 +45,7 @@ private:
     ResFile viewData_;
     Fonts fonts_;
     Strings strings_;
+    std::vector<Species> species_;
 };
 
 }  // namespace pax

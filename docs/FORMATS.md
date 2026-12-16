@@ -81,6 +81,21 @@ minimises adjacent-pixel colour difference.
   - 11010–11017: hidden hotspots over the tubes (8021)
   - 11102/11103: ◀ ▶ arrows (8002) around 11100 (8028, species name); 11101 (8024) is the description box
   - buttons 11802 Stock, 11803 Custom, 11800 Accept, 11801 Cancel, 11104 Delete, 11105 Design
+  - Behaviour (listener `FUN_00488610`): hovering a hotspot 11010+i sends message 11010+i → `FUN_00488c10`
+    (select); sprite completion messages 11020–11038 → `FUN_00488dd0`. State machine (+0x1e4):
+    0 idle → 1 tube i plays forward → 2 centre 11030+i plays forward → 3 shown (`FUN_004890a0` sets name 11100
+    from species +0x38, description 11101 from +0x44). Another selection: 3 → 4 centre plays reverse → 5 tube plays
+    reverse → 1 with the new tube. On entry the screen selects tube 0, plays music track 3 and loops sound 45000.
+    Sounds (`FUN_00485940`): voice 20000+g on select, 20100 when shown, 20200+g on return, 9280+g tube;
+    g = i − (i>0) − (i>3) − (i>6). States 6–8 are the custom-species path.
+- Sprite runtime (`FUN_00409b40`): a sprite rests on its current frame until `FUN_00409aa0(start, loop)` (forward)
+  or `FUN_00409af0(start, loop)` (reverse; start 0 = last frame). At the end it stops on the last frame (or loops)
+  and broadcasts its pane id.
+
+## RACE — species (`Data/GameData`, 8 records)
+A serialized class-7105 object: `u32 class, u32 id, u16 len + name, u16 len + description, trait data`.
+1 Humans, 2 Kar'Tsoran, 3 Gorak, 4 Yssla, 5 Schreki, 6 Tekari, 7 D'naren, 8 Kybus (tube order).
+The trait bytes are not decoded yet (they include signed values such as −2, +5, −3).
 
 ## STR# — string lists (`Data/StrData`, 356 lists)
 `u32 ?(0x3ED), u32 count, u32 byte_size, count × {u16 len, Mac Roman bytes}`.

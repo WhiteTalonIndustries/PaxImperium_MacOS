@@ -12,14 +12,108 @@ bool ViewScreen::load(Assets& assets, uint32_t viewId, int paletteIndex, std::st
     view_ = std::move(*v);
     hover_ = 0;
     labelText_.clear();
+    anims_.clear();
     return true;
 }
 
+void ViewScreen::setVisible(uint32_t id, bool v) {
+    if (Pane* p = FindPane(view_.panes, id)) p->visible = v;
+}
+
+void ViewScreen::setEnabled(uint32_t id, bool e) {
+    if (Pane* p = FindPane(view_.panes, id)) p->enabled = e;
+}
+
+// ---- sprite runtime -------------------------------------------------------------------------
+
+void ViewScreen::play(uint32_t id, int start, bool loop) {
+    Anim& a = anims_[id];
+    a.frame = start;
+    a.playing = true;
+    a.reverse = false;
+    a.loop = loop;
+    a.last = now_;
+}
+
+void ViewScreen::playReverse(uint32_t id, int start, bool loop) {
+    Pane* p = FindPane(view_.panes, id);
+    const int frames = p && p->sprite ? int(p->sprite->frames) : 1;
+    Anim& a = anims_[id];
+    a.frame = start == 0 ? frames - 1 : start;  // FUN_00409af0: 0 means "from the last frame"
+    a.playing = true;
+    a.reverse = true;
+    a.loop = loop;
+    a.last = now_;
+}
+
+int ViewScreen::frame(uint32_t id) const {
+    auto it = anims_.find(id);
+    return it == anims_.end() ? 0 : it->second.frame;
+}
+
+std::vector<uint32_t> ViewScreen::update(uint64_t ms) {
+    now_ = ms;
+    std::vector<uint32_t> done;
+    for (auto& [id, a] : anims_) {
+        if (!a.playing) continue;
+        Pane* p = FindPane(view_.panes, id);
+        if (!p || !p->sprite || !p->sprite->frames) { a.playing = false; continue; }
+        const int frames = int(p->sprite->frames);
+        const uint64_t delay = p->sprite->fps ? 1000 / p->sprite->fps : 100;
+        // FUN_00409b40 advances one frame per tick once the delay has elapsed.
+        while (a.playing && ms - a.last >= delay) {
+            a.last += delay;
+            if (!a.reverse) {
+                if (++a.frame >= frames) {
+                    if (a.loop) a.frame = 0;
+                    else { a.frame = frames - 1; a.playing = false; done.push_back(id); }
+                }
+            } else if (--a.frame < 0) {
+                if (a.loop) a.frame = frames - 1;
+                else { a.frame = 0; a.playing = false; done.push_back(id); }
+            }
+        }
+    }
+    return done;
+}
+
+// ---- drawing --------------------------------------------------------------------------------
+
 void ViewScreen::draw(Screen& s, uint64_t ms) {
+    now_ = ms;
     s.setPalette(assets_->palette(paletteIndex_));
     s.clear(0);
     if (auto* bg = assets_->image("Main", view_.background)) s.blit(*bg, view_.rect.x, view_.rect.y);
     drawPanes(s, view_.panes, view_.rect.x, view_.rect.y, ms);
+}
+
+void ViewScreen::drawText(Screen& s, const Pane& p, int x, int y, const std::string& text) {
+    // 8028 (single line, centred) / 8024 (word-wrapped box): font and colour fields of these classes
+    // are not decoded yet, so pft10 in palette white is used. TODO: reverse their draw methods.
+    const Font& font = assets_->fonts().byId(1);
+    const uint8_t color = 255;
+    if (p.cls == 8028) {
+        font.draw(s, text, x + (p.rect.w - font.measure(text)) / 2, y + (p.rect.h + font.ascent()) / 2, color);
+        return;
+    }
+    int line = y + font.ascent() + 2;
+    std::string cur;
+    size_t i = 0;
+    while (i <= text.size()) {
+        size_t j = text.find(' ', i);
+        if (j == std::string::npos) j = text.size();
+        std::string word = text.substr(i, j - i);
+        std::string next = cur.empty() ? word : cur + " " + word;
+        if (!cur.empty() && font.measure(next) > p.rect.w - 8) {
+            font.draw(s, cur, x + 4, line, color);
+            line += font.height();
+            cur = word;
+        } else {
+            cur = next;
+        }
+        i = j + 1;
+    }
+    if (!cur.empty() && line < y + p.rect.h) font.draw(s, cur, x + 4, line, color);
 }
 
 void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, uint64_t ms) {
@@ -27,9 +121,7 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
         if (p.sprite && p.sprite->frames) {
-            const uint64_t delay = p.sprite->fps ? 1000 / p.sprite->fps : 100;
-            const uint32_t frame = uint32_t((ms / delay) % p.sprite->frames);
-            if (auto* img = assets_->image("Main", p.sprite->firstImage + frame)) s.blit(*img, x, y);
+            if (auto* img = assets_->image("Main", p.sprite->firstImage + uint32_t(frame(p.id)))) s.blit(*img, x, y);
         } else if (p.button) {
             const ButtonDef& b = *p.button;
             if (auto* img = assets_->image("Main", b.image)) s.blit(*img, x, y);
@@ -39,18 +131,22 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             int tx = x + b.anchorX;
             if (b.align == 1) tx -= font.measure(text, bold) / 2;
             font.draw(s, text, tx, y + b.anchorY, p.id == hover_ ? b.hoverColor : b.color, bold);
-        } else if (p.label) {
-            if (auto it = labelText_.find(p.id); it != labelText_.end()) {
+        } else if (auto it = labelText_.find(p.id); it != labelText_.end()) {
+            if (p.label) {
                 bool bold = false;
                 const Font& font = assets_->fonts().byId(p.label->font, &bold);
                 int tx = x;
                 if (p.label->align == 1) tx += (p.rect.w - font.measure(it->second, bold)) / 2;
                 font.draw(s, it->second, tx, y + font.ascent(bold), uint8_t(p.label->a), bold);
+            } else {
+                drawText(s, p, x, y, it->second);
             }
         }
         drawPanes(s, p.children, x, y, ms);
     }
 }
+
+// ---- hit testing ----------------------------------------------------------------------------
 
 uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int gy) {
     for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
@@ -64,6 +160,21 @@ uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int g
 }
 
 uint32_t ViewScreen::buttonAt(int gx, int gy) { return hit(view_.panes, view_.rect.x, view_.rect.y, gx, gy); }
+
+uint32_t ViewScreen::hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, int gy) {
+    for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
+        Pane& p = *it;
+        const int x = ox + p.rect.x, y = oy + p.rect.y;
+        if (uint32_t c = hotspot(p.children, x, y, gx, gy)) return c;
+        // Hotspots are invisible by design (they draw nothing) but still track the mouse.
+        if (p.cls == 8021 && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) return p.id;
+    }
+    return 0;
+}
+
+uint32_t ViewScreen::hotspotAt(int gx, int gy) { return hotspot(view_.panes, view_.rect.x, view_.rect.y, gx, gy); }
+
+// ---- debug overlay --------------------------------------------------------------------------
 
 void ViewScreen::drawDebug(SDL_Renderer* r, const Screen& screen, float ts) {
     debugPanes(r, screen.gameRect(), view_.panes, view_.rect.x, view_.rect.y, ts);

@@ -1,5 +1,7 @@
 #include "core/Assets.h"
 
+#include <algorithm>
+
 namespace pax {
 
 bool Assets::load(const std::string& gameDir, std::string& err) {
@@ -17,6 +19,28 @@ bool Assets::load(const std::string& gameDir, std::string& err) {
     if (!viewData_.open(gameDir + "/Data/ViewData", &err)) return false;
     if (!fonts_.load(gameDir + "/Data")) { err = "failed to load Data/pft* fonts"; return false; }
     if (!strings_.load(gameDir + "/Data/StrData")) { err = "failed to load Data/StrData"; return false; }
+    ResFile game;
+    if (!game.open(gameDir + "/Data/GameData", &err)) return false;
+    for (uint32_t id : game.ids(FourCC("RACE"))) {
+        auto r = *game.get(FourCC("RACE"), id);
+        auto str = [&](size_t& o) {
+            if (o + 2 > r.size()) return std::string();
+            const size_t n = r[o] | (r[o + 1] << 8);
+            o += 2;
+            if (o + n > r.size()) return std::string();
+            std::string s(reinterpret_cast<const char*>(&r[o]), n);
+            o += n;
+            return s;
+        };
+        if (r.size() < 10) continue;
+        Species sp;
+        sp.id = r[4] | (r[5] << 8) | (r[6] << 16) | (uint32_t(r[7]) << 24);
+        size_t o = 8;
+        sp.name = str(o);
+        sp.description = str(o);
+        sp.traits.assign(r.begin() + std::min(o, r.size()), r.end());
+        species_.push_back(std::move(sp));
+    }
     return true;
 }
 

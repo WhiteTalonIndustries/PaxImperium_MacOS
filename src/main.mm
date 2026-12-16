@@ -1,0 +1,233 @@
+// Pax Imperia: Eminent Domain — native macOS port (work in progress).
+//
+// Flow, as in the original (FUN_0045da60): Mix_LOGOS → Pax2 intro → main menu (screen 1).
+// F1 toggles the developer asset browser.
+#include <SDL3/SDL.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <string>
+
+#include "core/Assets.h"
+#include "gfx/Screen.h"
+#include "media/Movie.h"
+#include "media/Music.h"
+#include "ui/AssetBrowser.h"
+#include "ui/MainMenu.h"
+
+namespace fs = std::filesystem;
+using namespace pax;
+
+namespace {
+
+struct Options {
+    std::string dataDir;
+    bool skipMovies = false;
+    bool browser = false;
+    std::string shot;  // render one frame to this PNG and exit
+    std::string archive = "Main";
+    int imageId = 46000;
+    int paletteId = 1005;
+    int menuVariant = -1;  // -1 random like the original
+};
+
+Options ParseArgs(int argc, char** argv) {
+    Options o;
+    const char* home = std::getenv("HOME");
+    o.dataDir = std::string(home ? home : ".") + "/Library/Application Support/PaxImperium";
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+        if (a == "--data") o.dataDir = next();
+        else if (a == "--skip-movies") o.skipMovies = true;
+        else if (a == "--browser") o.browser = true;
+        else if (a == "--shot") o.shot = next();
+        else if (a == "--archive") { o.archive = next(); o.browser = true; }
+        else if (a == "--id") { o.imageId = std::atoi(next().c_str()); o.browser = true; }
+        else if (a == "--pal") o.paletteId = std::atoi(next().c_str());
+        else if (a == "--menu") o.menuVariant = std::atoi(next().c_str());
+        else if (a == "--help" || a == "-h") {
+            std::printf("usage: PaxImperia [--data DIR] [--skip-movies] [--menu 0|1] [--browser]\n"
+                        "                  [--archive NAME --id N --pal N] [--shot out.png]\n");
+            std::exit(0);
+        }
+    }
+    return o;
+}
+
+// Debug text at window resolution (not limited to 640x480), scaled for high-DPI displays.
+void DrawText(SDL_Renderer* r, float x, float y, const std::string& s, float scale) {
+    SDL_SetRenderScale(r, scale, scale);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
+    SDL_FRect bg{x / scale - 2, y / scale - 2, s.size() * 8.0f + 4, 12};
+    SDL_RenderFillRect(r, &bg);
+    SDL_SetRenderDrawColor(r, 220, 230, 255, 255);
+    SDL_RenderDebugText(r, x / scale, y / scale, s.c_str());
+    SDL_SetRenderScale(r, 1, 1);
+}
+
+bool SaveScreenshot(SDL_Renderer* r, const std::string& path) {
+    SDL_Surface* s = SDL_RenderReadPixels(r, nullptr);
+    if (!s) return false;
+    const bool ok = SDL_SavePNG(s, path.c_str());
+    SDL_DestroySurface(s);
+    return ok;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const Options opt = ParseArgs(argc, argv);
+    const std::string gameDir = opt.dataDir + "/game", mediaDir = opt.dataDir + "/media";
+    if (!fs::exists(gameDir + "/Image")) {
+        std::fprintf(stderr, "Game data not found in %s\nRun tools/import_assets.sh --gog <your GOG game folder> first.\n",
+                     gameDir.c_str());
+        return 1;
+    }
+    Assets assets;
+    std::string err;
+    if (!assets.load(gameDir, err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                  (opt.shot.empty() ? 0 : SDL_WINDOW_HIDDEN);
+    if (!SDL_CreateWindowAndRenderer("Pax Imperia: Eminent Domain", 1280, 960, flags, &window, &renderer)) {
+        std::fprintf(stderr, "SDL_CreateWindowAndRenderer: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_SetRenderVSync(renderer, 1);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    Screen screen;
+    screen.init(renderer);
+
+    MainMenu menu;
+    std::srand(unsigned(std::time(nullptr)));
+    const int variant = opt.menuVariant >= 0 ? opt.menuVariant & 1 : std::rand() % 2;  // FUN_00472eb0(2)
+    if (!menu.init(assets, variant)) {
+        std::fprintf(stderr, "failed to load main menu view\n");
+        return 1;
+    }
+    AssetBrowser browser;
+    browser.init(assets, opt.archive, opt.imageId, opt.paletteId);
+    bool showBrowser = opt.browser;
+
+    Music music;
+    music.setDirectory(mediaDir + "/music");
+    Movie movie;
+    std::deque<std::string> movieQueue;
+    if (!opt.skipMovies && opt.shot.empty()) movieQueue = {"Mix_LOGOS", "PAX2"};
+    bool playingMovie = false;
+    auto startMenuMusic = [&] {
+        if (music.currentTrack() == 0 && opt.shot.empty())
+            music.playTrack(2);  // FUN_004415c0 → FUN_00485620(2): menu plays CD track 2
+    };
+    auto nextMovie = [&] {
+        movie.stop();
+        playingMovie = false;
+        while (!movieQueue.empty() && !playingMovie) {
+            const std::string path = mediaDir + "/movies/" + movieQueue.front() + ".mp4";
+            movieQueue.pop_front();
+            if (movie.open(path, renderer)) { movie.play(); playingMovie = true; }
+            else std::fprintf(stderr, "movie missing: %s\n", path.c_str());
+        }
+        if (!playingMovie) startMenuMusic();
+    };
+    auto playMovies = [&](std::deque<std::string> q) {
+        music.stop();
+        movieQueue = std::move(q);
+        nextMovie();
+    };
+    nextMovie();
+
+    float density = SDL_GetWindowPixelDensity(window);
+    bool running = true;
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT) { running = false; continue; }
+            if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) density = SDL_GetWindowPixelDensity(window);
+            if (playingMovie) {  // any key or click skips, like the original
+                if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) nextMovie();
+                continue;
+            }
+            MainMenu::Action act = MainMenu::Action::None;
+            if (e.type == SDL_EVENT_KEY_DOWN) {
+                const auto k = e.key.key;
+                if (k == SDLK_Q && (e.key.mod & SDL_KMOD_GUI)) running = false;
+                else if ((k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || (k == SDLK_F && (e.key.mod & SDL_KMOD_GUI)))
+                    SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+                else if (k == SDLK_F1) showBrowser = !showBrowser;
+                else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
+                else if (showBrowser) browser.key(k, e.key.mod, screen);
+                else act = menu.key(k);
+            } else if (!showBrowser && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+                int gx, gy;
+                const float wx = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
+                const float wy = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
+                if (screen.toGame(wx * density, wy * density, gx, gy)) {
+                    if (e.type == SDL_EVENT_MOUSE_MOTION) menu.mouseMove(gx, gy);
+                    else if (e.button.button == SDL_BUTTON_LEFT) act = menu.click(gx, gy);
+                }
+            }
+            switch (act) {
+                case MainMenu::Action::Exit: running = false; break;
+                case MainMenu::Action::ReplayIntro: playMovies({"PAX2"}); break;
+                case MainMenu::Action::Credits: playMovies({"Pax2Credits"}); break;
+                case MainMenu::Action::SinglePlayerNew:
+                case MainMenu::Action::SinglePlayerLoad:
+                case MainMenu::Action::Multiplayer:
+                    std::fprintf(stderr, "not implemented yet\n");
+                    break;
+                case MainMenu::Action::None: break;
+            }
+        }
+        if (playingMovie && movie.finished()) nextMovie();
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        if (playingMovie) {
+            movie.render(screen.gameRect());
+        } else if (showBrowser) {
+            browser.draw(screen);
+            screen.present();
+            const float ts = std::max(1.0f, std::round(density * 1.5f));
+            DrawText(renderer, 8 * density, 8 * density, browser.status(screen), ts);
+            if (music.currentTrack())
+                DrawText(renderer, 8 * density, 8 * density + 14 * ts, "music: CD track " + std::to_string(music.currentTrack()), ts);
+            int oh = 0;
+            SDL_GetCurrentRenderOutputSize(renderer, nullptr, &oh);
+            DrawText(renderer, 8 * density, oh - 16 * ts,
+                     "F1 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
+        } else {
+            menu.draw(screen);
+            screen.present();
+        }
+        if (!opt.shot.empty()) {
+            const bool ok = SaveScreenshot(renderer, opt.shot);
+            std::printf("%s %s\n", ok ? "saved" : "failed to save", opt.shot.c_str());
+            break;
+        }
+        SDL_RenderPresent(renderer);
+    }
+
+    movie.stop();
+    music.stop();
+    screen.shutdown();
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

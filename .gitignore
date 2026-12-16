@@ -1,0 +1,27 @@
+build/
+.DS_Store
+__pycache__/
+*.pyc
+.vscode/
+.cache/
+
+# Never commit copyrighted game data or derived reverse-engineering output.
+# Assets are imported into ~/Library/Application Support/PaxImperium by tools/import_assets.sh.
+*.img
+*.smk
+*.SMK
+*.avi
+*.mp4
+*.ogg
+*.mp3
+*.m4a
+*.wav
+*.WAV
+*.exe
+*.dll
+/game/
+/media/
+re/out/
+*.gpr
+*.rep/
+pax2_decomp.c

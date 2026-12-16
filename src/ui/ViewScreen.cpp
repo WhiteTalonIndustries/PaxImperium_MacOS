@@ -1,5 +1,6 @@
 #include "ui/ViewScreen.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace pax {
@@ -28,6 +29,7 @@ void ViewScreen::setEnabled(uint32_t id, bool e) {
 
 void ViewScreen::play(uint32_t id, int start, bool loop) {
     Anim& a = anims_[id];
+    a.seq = ++playSeq_;
     a.frame = start;
     a.playing = true;
     a.reverse = false;
@@ -39,6 +41,7 @@ void ViewScreen::playReverse(uint32_t id, int start, bool loop) {
     Pane* p = FindPane(view_.panes, id);
     const int frames = p && p->sprite ? int(p->sprite->frames) : 1;
     Anim& a = anims_[id];
+    a.seq = ++playSeq_;
     a.frame = start == 0 ? frames - 1 : start;  // FUN_00409af0: 0 means "from the last frame"
     a.playing = true;
     a.reverse = true;
@@ -84,7 +87,14 @@ void ViewScreen::draw(Screen& s, uint64_t ms) {
     s.setPalette(assets_->palette(paletteIndex_));
     s.clear(0);
     if (auto* bg = assets_->image("Main", view_.background)) s.blit(*bg, view_.rect.x, view_.rect.y);
+    pending_.clear();
     drawPanes(s, view_.panes, view_.rect.x, view_.rect.y, ms);
+    // Sprites that have been played are drawn last, most recently started on top: the original only
+    // redraws a sprite's own pane when its frame changes, so an animating sprite is never covered by
+    // an overlapping neighbour (the species tubes overlap).
+    std::sort(pending_.begin(), pending_.end(), [](auto& a, auto& b) { return a.seq < b.seq; });
+    for (auto& p : pending_)
+        if (auto* img = assets_->image("Main", p.image)) s.blit(*img, p.x, p.y);
 }
 
 void ViewScreen::drawText(Screen& s, const Pane& p, int x, int y, const std::string& text) {
@@ -121,7 +131,11 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
         if (p.sprite && p.sprite->frames) {
-            if (auto* img = assets_->image("Main", p.sprite->firstImage + uint32_t(frame(p.id)))) s.blit(*img, x, y);
+            // A sprite resting on frame 0 that has never moved is not drawn: frame 0 is a snapshot of
+            // the background (mean colour difference ~7/765), and drawing it would cover neighbours.
+            auto it = anims_.find(p.id);
+            if (it != anims_.end() && (it->second.playing || it->second.frame != 0))
+                pending_.push_back({it->second.seq, x, y, p.sprite->firstImage + uint32_t(it->second.frame)});
         } else if (p.button) {
             const ButtonDef& b = *p.button;
             if (auto* img = assets_->image("Main", b.image)) s.blit(*img, x, y);

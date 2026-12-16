@@ -38,7 +38,8 @@ struct Options {
     int view = -1;         // --view ID: open a layout directly (with --vpal)
     int viewPalette = 0;
     bool debug = false;
-    int simMs = 0;         // --sim-ms N: advance animations N ms before a --shot
+    int simMs = 0;
+    int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms         // --sim-ms N: advance animations N ms before a --shot
 };
 
 Options ParseArgs(int argc, char** argv) {
@@ -60,6 +61,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--vpal") o.viewPalette = std::atoi(next().c_str());
         else if (a == "--debug") o.debug = true;
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
+        else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--help" || a == "-h") {
             std::printf("usage: PaxImperia [--data DIR] [--skip-movies] [--menu 0|1] [--browser] [--debug]\n"
                         "                  [--view ID --vpal N]\n"
@@ -159,7 +161,10 @@ int main(int argc, char** argv) {
     if (opt.view == 11000) openSpecies();
     else if (opt.view >= 0) openView(uint32_t(opt.view), opt.viewPalette);
     if (inSpecies)
-        for (int t = 0; t <= opt.simMs; t += 16) species.update(uint64_t(t));
+        for (int t = 0; t <= opt.simMs; t += 16) {
+            if (t == 2000 && opt.tube >= 0) species.hoverTube(opt.tube);
+            species.update(uint64_t(t));
+        }
     Movie movie;
     std::deque<std::string> movieQueue;
     if (!opt.skipMovies && opt.shot.empty()) movieQueue = {"Mix_LOGOS", "PAX2"};

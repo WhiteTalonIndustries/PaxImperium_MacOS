@@ -24,6 +24,8 @@ public:
     void update(uint64_t ms);
     void draw(Screen& s, uint64_t ms) { view_.draw(s, ms); }
     int selected() const { return sel_; }
+    // Hover tube i as if the mouse entered its hotspot (used by --tube for headless tests).
+    void hoverTube(int i) { select(i); }
 
 private:
     void select(int index);          // FUN_00488c10

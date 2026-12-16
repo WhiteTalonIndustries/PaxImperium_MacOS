@@ -44,7 +44,8 @@ public:
     void drawDebug(SDL_Renderer* r, const Screen& screen, float textScale);
 
 private:
-    struct Anim { int frame = 0; bool playing = false, reverse = false, loop = false; uint64_t last = 0; };
+    struct Anim { int frame = 0; bool playing = false, reverse = false, loop = false; uint64_t last = 0, seq = 0; };
+    struct PendingSprite { uint64_t seq; int x, y; uint32_t image; };
     void drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, uint64_t ms);
     void drawText(Screen& s, const Pane& p, int x, int y, const std::string& text);
     uint32_t hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
@@ -58,6 +59,8 @@ private:
     std::map<uint32_t, std::string> labelText_;
     std::map<uint32_t, Anim> anims_;
     uint64_t now_ = 0;
+    uint64_t playSeq_ = 0;
+    std::vector<PendingSprite> pending_;
 };
 
 }  // namespace pax

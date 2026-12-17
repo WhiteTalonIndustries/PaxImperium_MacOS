@@ -52,6 +52,7 @@ struct Options {
     bool speciesDump = false;
     int galaxySeed = -1, galaxyStars = 20, previewSeed = -1;
     int simMs = 0;         // --sim-ms N: advance animations N ms before a --shot
+    int mouseX = -1, mouseY = -1;  // --mouse X Y: with --newgame … --shot, the mouse position (640×480)
     std::string select;    // --select star|fleet: with --newgame … --shot, select the home star or first fleet
     int gameScreen = 11;   // --screen N: with --newgame … --shot, the screen to render (11 bridge, 12 sector)
     bool custom = false;   // --custom: species screen starts in custom mode (tests)
@@ -86,6 +87,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--preview-dump") o.previewSeed = std::atoi(next().c_str());
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
         else if (a == "--select") o.select = next();
+        else if (a == "--mouse") { o.mouseX = std::atoi(next().c_str()); o.mouseY = std::atoi(next().c_str()); }
         else if (a == "--screen") o.gameScreen = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--custom") o.custom = true;
@@ -356,6 +358,10 @@ int main(int argc, char** argv) {
         for (int t = 0; t <= opt.simMs; t += 16) {
             if (inBridge) bridge.update(uint64_t(t));
             if (inSector) sector.update(uint64_t(t));
+            if (opt.mouseX >= 0 && t == 0) {
+                if (inBridge) bridge.mouseMove(opt.mouseX, opt.mouseY);
+                if (inSector) sector.mouseMove(opt.mouseX, opt.mouseY);
+            }
         }
     }
     if (opt.view == 11000) openSpecies();

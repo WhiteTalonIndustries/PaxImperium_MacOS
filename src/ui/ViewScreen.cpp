@@ -33,6 +33,13 @@ bool ViewScreen::checked(uint32_t id) {
     return p && p->checkbox && p->checkbox->checked;
 }
 
+void ViewScreen::setHover(uint32_t id) {
+    if (id == hover_) return;
+    hover_ = id;
+    iconFrame_ = 0;
+    iconLast_ = now_;
+}
+
 void ViewScreen::setVisible(uint32_t id, bool v) {
     if (Pane* p = FindPane(view_.panes, id)) p->visible = v;
 }
@@ -77,6 +84,14 @@ std::vector<uint32_t> ViewScreen::update(uint64_t ms) {
         spinLast_ = ms;
         spinDelay_ = 25;
         if (Pane* p = FindPane(view_.panes, spinPane_)) spinStep(*p, spinPressedPart_);
+    }
+    if (hover_) {  // FUN_00409500
+        if (Pane* p = FindPane(view_.panes, hover_); p && p->icon) {
+            while (ms - iconLast_ >= kIconFrameMs) {
+                iconLast_ += kIconFrameMs;
+                if (++iconFrame_ >= p->icon->frames) iconFrame_ = 0;
+            }
+        }
     }
     std::vector<uint32_t> done;
     for (auto& [id, a] : anims_) {
@@ -170,6 +185,11 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             if (auto t = labelText_.find(p.id); t != labelText_.end()) drawReadout(s, p, x, y, t->second);
         } else if (p.spin) {
             drawSpin(s, p, x, y);
+        } else if (p.icon) {  // FUN_00409560
+            const bool down = pressed_ == p.id && hover_ == p.id;
+            if (auto* img = assets_->image("Main", p.button->image + (down ? 100 : 0))) s.blit(*img, x, y);
+            const int f = p.id == hover_ ? iconFrame_ : 0;
+            if (auto* img = assets_->image("Main", p.icon->firstImage + uint32_t(f))) s.blit(*img, x + p.icon->x, y + p.icon->y);
         } else if (p.button) {
             const ButtonDef& b = *p.button;
             if (auto* img = assets_->image("Main", b.image)) s.blit(*img, x, y);
@@ -190,7 +210,7 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
                 drawText(s, p, x, y, it->second);
             }
         }
-        drawPanes(s, p.children, x, y, ms);
+        drawPanes(s, p.children, ox, oy, ms);  // child rects are in view coordinates, not the parent's
     }
 }
 
@@ -265,7 +285,7 @@ Pane* ViewScreen::checkboxAt(std::vector<Pane>& panes, int ox, int oy, int gx, i
         Pane& p = *it;
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
-        if (Pane* c = checkboxAt(p.children, x, y, gx, gy)) return c;
+        if (Pane* c = checkboxAt(p.children, ox, oy, gx, gy)) return c;
         if (p.checkbox && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) return &p;
     }
     return nullptr;
@@ -278,10 +298,21 @@ uint32_t ViewScreen::hit(std::vector<Pane>& panes, int ox, int oy, int gx, int g
         Pane& p = *it;
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
-        if (uint32_t c = hit(p.children, x, y, gx, gy)) return c;
-        if (p.button && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) return p.id;
+        if (uint32_t c = hit(p.children, ox, oy, gx, gy)) return c;
+        if (!p.button || !p.enabled || !Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) continue;
+        if (!p.icon) return p.id;
+        // FUN_00409450: the picture's opaque pixels, or the icon's when there is no picture.
+        if (assets_->image("Main", p.button->image) ? opaqueAt(p.button->image, gx - x, gy - y)
+                                                    : opaqueAt(p.icon->firstImage, gx - x - p.icon->x, gy - y - p.icon->y))
+            return p.id;
     }
     return 0;
+}
+
+bool ViewScreen::opaqueAt(uint32_t image, int px, int py) {
+    const IndexedImage* img = assets_->image("Main", image);
+    if (!img || px < 0 || py < 0 || px >= img->width || py >= img->height) return false;
+    return img->pixels[size_t(py) * size_t(img->width) + size_t(px)] != kTransparentIndex;
 }
 
 uint32_t ViewScreen::buttonAt(int gx, int gy) { return hit(view_.panes, view_.rect.x, view_.rect.y, gx, gy); }
@@ -291,7 +322,7 @@ Pane* ViewScreen::paneAt(std::vector<Pane>& panes, int ox, int oy, int gx, int g
         Pane& p = *it;
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
-        if (Pane* c = paneAt(p.children, x, y, gx, gy, abs)) return c;
+        if (Pane* c = paneAt(p.children, ox, oy, gx, gy, abs)) return c;
         if (p.spin && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) {
             *abs = {x, y, p.rect.w, p.rect.h};
             return &p;
@@ -393,7 +424,7 @@ uint32_t ViewScreen::hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, i
     for (auto it = panes.rbegin(); it != panes.rend(); ++it) {
         Pane& p = *it;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
-        if (uint32_t c = hotspot(p.children, x, y, gx, gy)) return c;
+        if (uint32_t c = hotspot(p.children, ox, oy, gx, gy)) return c;
         // Hotspots are invisible by design (they draw nothing) but still track the mouse.
         if (p.cls == 8021 && p.enabled && Rect{x, y, p.rect.w, p.rect.h}.contains(gx, gy)) return p.id;
     }
@@ -426,7 +457,7 @@ void ViewScreen::debugPanes(SDL_Renderer* r, const SDL_FRect& a, std::vector<Pan
         SDL_SetRenderScale(r, ts, ts);
         SDL_RenderDebugText(r, (rc.x + 2) / ts, (rc.y + 2) / ts, buf);
         SDL_SetRenderScale(r, 1, 1);
-        debugPanes(r, a, p.children, x, y, ts);
+        debugPanes(r, a, p.children, ox, oy, ts);
     }
 }
 

@@ -27,6 +27,16 @@ struct ButtonDef {
     bool hilite = false;             // runtime: shown selected (FUN_0040c550), e.g. radio choices
 };
 
+// Class 8039 (ctor FUN_00409150, reader FUN_00409380, draw FUN_00409560): a button drawn as a picture
+// (ButtonDef::image, +100 while pressed, hit-tested on its opaque pixels, FUN_00409450) with an
+// animated icon on top. The icon runs only while the mouse is over the button (FUN_004094d0 /
+// FUN_004094e0, one frame per 66 ms) and rests on its first frame otherwise.
+struct IconDef {
+    uint32_t firstImage = 0;         // +0x8c
+    int frames = 1;                  // +0x90
+    int x = 0, y = 0;                // +0x64 / +0x68: icon offset in the pane
+};
+
 // Class 8017: text field filled at runtime (reader FUN_00492db0).
 struct LabelDef {
     uint32_t a = 0;                  // +0x50, meaning TBD
@@ -89,6 +99,7 @@ struct Pane {
     std::vector<Pane> children;      // containers (8200)
 
     std::optional<ButtonDef> button;
+    std::optional<IconDef> icon;     // with button, for class 8039
     std::optional<LabelDef> label;
     std::optional<SpriteDef> sprite;
     std::optional<CaptionDef> caption;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ui/View.h"
 
 #include <unordered_map>
@@ -36,7 +37,7 @@ struct Reader {
 
 void Decode(Pane& p) {
     const uint8_t* c = p.data.data();
-    if (p.cls == 8002 && p.data.size() >= 40) {
+    if ((p.cls == 8002 && p.data.size() >= 40) || (p.cls == 8039 && p.data.size() >= 48)) {
         ButtonDef b;
         b.image = uint32_t(rd32(c + 1));
         b.strList = uint32_t(rd32(c + 5));
@@ -49,6 +50,8 @@ void Decode(Pane& p) {
         b.anchorY = rd32(c + 24);
         b.sound = uint32_t(rd32(c + 36));
         p.button = b;
+        if (p.cls == 8039)
+            p.icon = IconDef{uint32_t(rd32(c + 40)), std::max(1, rd32(c + 44)), rd32(c + 28), rd32(c + 32)};
     } else if (p.cls == 8017 && p.data.size() >= 10) {
         // reader order: u32 +0x50, u8 +0x54, u8 +0x59 (font), u8 +0x56, +0x57, +0x58, +0x55
         p.label = LabelDef{uint32_t(rd32(c)), c[4], c[5], c[6], c[7], c[8], c[9]};

@@ -368,6 +368,26 @@ the view and nothing shows it. 13103 GOVERNOR. Left panels by the selection type
 `FUN_0049b5c0`): 13800 planet (13803–13806 values for STR# 39000 rows), 13920 lists, 13104; command icon groups
 13200 / 13220 / 13230 / 13240 (STR# 13000: Main Control, Zoom In/Out, BUILD, DELETE, …) — not ported yet.
 
+### Command icons (class 8039, ctor `FUN_00409150`, reader `FUN_00409380`, draw `FUN_00409560`)
+Child pane rects inside a class 8200 group are in view coordinates, not relative to the group (13200 and its
+icons are all at 452,303; 31108's child 31109 likewise). Class 8039 is the 8002 button (same 40 data bytes:
+picture +1, sound +36; the second point +28/+32 is the icon offset) plus u32 first icon image and u32 frame count.
+Draw: Main.img picture (+100 while pressed), then Main.img first+frame at the offset. Hit test: the picture's
+opaque pixels (`FUN_00409450`). The icon animates only while the mouse is over it (66 ms a frame, back to the
+first frame on leaving); entering / leaving sends 3001 / 3002, which put the icon's name (STR# 13100) in
+13105 (`FUN_0049c670`). Groups by selection (`FUN_0049bde0` → `FUN_0049b5c0`):
+- star: 13600 (no icons).
+- planet 13200: 13201 EXAMINE PLANET (→ screen 14) always; 13202 colonise when there is no colony and the
+  player has a fleet with ships at the star; for the player's colony 13204 ABANDON PLANET, 13203 BUILD A SHIP
+  (Shipyard, not building, nothing damaged), 13207 BUILD (not building, some structure buildable: TECH of the
+  type, count < 5 and < its +0x48), 13206 repair (building or a structure under 100 %), 13205
+  SCRAP/DOWNGRADE ORBITAL (any structure). A new game's home colony shows 13201, 13203, 13204, 13205.
+- 13205 → 13240: one icon per structure the colony has (13241–13246 = Battle Station, Fighter Base, Missile
+  Base, Minefield, Fleet Academy, Shipyard) → dialog 26. 13207 → 13230: the same order for buildable types.
+- fleet 13220: for the player's fleet 13221 EXAMINE FLEET (→ screen 17), 13222 MOVE, 13223 ATTACK, 13224
+  INTERDICT, and 13225 COLONIZE PLANET if it has ships. MOVE / ATTACK / COLONIZE set the map cursor mode (+0xb0
+  = 1 / 2 / 3, `FUN_00454d90`).
+
 ### Info panel 13104 (class 19650, `FUN_0049ce70`; draw `FUN_0049cfb0`, click `FUN_0049d090`, idle `FUN_0049cef0`)
 Redrawn every 100 ms; frame +0x58 runs 0..31 for a planet, 0..19 for a star. Main.img 13012 is drawn last at the
 bottom-left (anchor 11). Colours by the owner's relation to the player: own 0x16, 200 (unmet) 0xff, <1 0x12, <4 0x10,

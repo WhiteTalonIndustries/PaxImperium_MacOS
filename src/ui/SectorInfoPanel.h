@@ -23,6 +23,7 @@ public:
     void init(Assets& assets, Game& game);
     void draw(Screen& s, int x, int y, int w, int h, uint64_t ms);
     void click(int lx, int ly);  // pane-local
+    void reset() { frame_ = 0; }  // FUN_0049cf90
 
 private:
     void drawStar(Screen& s, int L, int T, int R, int B);

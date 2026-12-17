@@ -9,8 +9,10 @@
 //          +0x52c). The button is hidden and nothing shows it, so the layout above is what players see.
 //   13103  GOVERNOR (TBD)
 //   13104  the selected star / planet / fleet (class 19650, ui/SectorInfoPanel)
+//   13105  one line under the command icons: the name of the icon under the mouse (STR# 13100)
+//   13200 / 13220  command icons (class 8039) for a planet / a fleet; 13230 / 13240 the planet's
+//          BUILD and structure sub-groups; 13600 the (empty) star group. Shown by FUN_0049b5c0.
 //   13800, 13900/13901, 13920  the left-hand panels for the selected star / planet / fleet (TBD)
-//   13200 / 13220 / 13230 / 13240  command icon groups below the minimap (TBD)
 //
 // Keys as on the bridge: F1 bridge, F3–F8 the other stations, Esc Game Options.
 #pragma once
@@ -41,6 +43,10 @@ public:
 
 private:
     void applyLayout();  // FUN_0049b560 / FUN_0049b590
+    void select();                 // FUN_0049bde0: the panels for the current selection
+    void showPanels(int mode);     // FUN_0049b5c0
+    void showName(uint32_t pane);  // FUN_0049c670
+    int command(uint32_t id);      // listener FUN_0049ac60, icon messages
     GalaxyMap* mapAt(int gx, int gy, int& lx, int& ly, int& w, int& h);
 
     Assets* assets_ = nullptr;
@@ -49,6 +55,10 @@ private:
     GalaxyMap large_, small_;  // panes 13100 and 13101
     SectorInfoPanel info_;     // pane 13104
     uint64_t now_ = 0;
+    Selection shown_{};      // the selection the panels were last set up for
+    int panelMode_ = -1;     // +0x38
+    int cursorMode_ = 0;     // the map panes' +0xb0 (FUN_00454d90): 0 select, 1–3 fleet orders
+    uint32_t named_ = 0;     // the icon whose name 13105 shows
 };
 
 }  // namespace pax

@@ -25,7 +25,9 @@ public:
     ViewDef& view() { return view_; }
     int paletteIndex() const { return paletteIndex_; }
 
-    void setHover(uint32_t paneId) { hover_ = paneId; }
+    // Class 8039 icons animate only while hovered: changing the hover starts the new one and resets
+    // the old one to its first frame.
+    void setHover(uint32_t paneId);
     uint32_t hover() const { return hover_; }
     // Topmost visible, enabled button under a 640x480 point (0 if none).
     uint32_t buttonAt(int gx, int gy);
@@ -82,6 +84,7 @@ private:
     uint32_t hotspot(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
     void debugPanes(SDL_Renderer* r, const SDL_FRect& area, std::vector<Pane>& panes, int ox, int oy, float ts);
     uint32_t hit(std::vector<Pane>& panes, int ox, int oy, int gx, int gy);
+    bool opaqueAt(uint32_t image, int px, int py);  // FUN_00443730, inverted
 
     Assets* assets_ = nullptr;
     ViewDef view_;
@@ -99,6 +102,9 @@ private:
     std::map<uint32_t, std::string> labelText_;
     std::map<uint32_t, Anim> anims_;
     uint64_t now_ = 0;
+    int iconFrame_ = 0;               // the hovered 8039's frame (+0x94)
+    uint64_t iconLast_ = 0;
+    static constexpr uint64_t kIconFrameMs = 66;  // +0x88
     uint64_t playSeq_ = 0;
     std::vector<PendingSprite> pending_;
 };

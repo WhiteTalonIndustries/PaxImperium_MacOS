@@ -1,0 +1,51 @@
+// The Sector Display — screen 12 (FUN_0049a760, view 13000 "Universe Window", background Main.img
+// 13000, palette 5, cursor 0x32, music track 14). Setup FUN_0049a920 / FUN_0049a980 / FUN_0049ab70;
+// listener FUN_0049ac60.
+//
+// Panes:
+//   13100  map pane, large style: the selected star's system (class 9000, mode 1)
+//   13101  map pane, small style: the galaxy (mode 0)
+//   13102  SWAP VIEWS (message 13102, FUN_0049b540: swaps the two panes' modes, stored in the empire's
+//          +0x52c). The button is hidden and nothing shows it, so the layout above is what players see.
+//   13103  GOVERNOR (TBD)
+//   13104, 13800, 13900/13901, 13920  the left-hand panels for the selected star / planet / fleet (TBD)
+//   13200 / 13220 / 13230 / 13240  command icon groups below the minimap (TBD)
+//
+// Keys as on the bridge: F1 bridge, F3–F8 the other stations, Esc Game Options.
+#pragma once
+#include <cstdint>
+
+#include "core/Assets.h"
+#include "game/Game.h"
+#include "gfx/Screen.h"
+#include "ui/GalaxyMap.h"
+#include "ui/ViewScreen.h"
+
+namespace pax {
+
+class SectorScreen {
+public:
+    bool init(Assets& assets, Sound* sound, Game& game);
+    void leave() {}
+    ViewScreen& view() { return view_; }
+
+    // mouseUp / key return the screen to switch to (FUN_0045e720), or 0 to stay.
+    void mouseMove(int gx, int gy);
+    void mouseDown(int gx, int gy, int clicks);
+    int mouseUp(int gx, int gy);
+    int key(int keycode);
+    void update(uint64_t ms);
+    void draw(Screen& s, uint64_t ms);
+
+private:
+    void applyLayout();  // FUN_0049b560 / FUN_0049b590
+    GalaxyMap* mapAt(int gx, int gy, int& lx, int& ly, int& w, int& h);
+
+    Assets* assets_ = nullptr;
+    Game* game_ = nullptr;
+    ViewScreen view_;
+    GalaxyMap large_, small_;  // panes 13100 and 13101
+    uint64_t now_ = 0;
+};
+
+}  // namespace pax

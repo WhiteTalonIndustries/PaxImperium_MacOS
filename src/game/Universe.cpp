@@ -96,7 +96,7 @@ void MsvcQsort(T* base, size_t num, Cmp cmp) {
 // Planet constructor (FUN_00469f60 + FUN_0046a6b0): rand(20), then 18 moon orbits.
 Planet ConstructPlanet(Rng& rng) {
     Planet p;
-    p.field44 = int(rng.next(20));
+    p.rotation = int(rng.next(20));
     for (MoonOrbit& m : p.moonOrbits) {
         m.radius = int(rng.next(5)) + 20;
         m.angle = double(int(rng.next(3600))) * 0.1;
@@ -144,7 +144,9 @@ void StepOrbit(Planet& p) {
     while (p.angle >= 360.0) p.angle -= 360.0;
     while (p.angle < 0.0) p.angle += 360.0;
     const double r = p.angle * kPi * 0.005555555555555556;
-    p.offset = {int(std::cos(r) * p.orbitRadius), int(std::sin(r) * p.orbitRadius)};
+    // The original truncates the absolute position (centre + r·cos), not the offset.
+    p.offset = {int(std::cos(r) * p.orbitRadius + kSystemCentre) - kSystemCentre,
+                int(std::sin(r) * p.orbitRadius + kSystemCentre) - kSystemCentre};
 }
 
 std::vector<Universe::PreviewStar> Universe::Preview(uint32_t seed, Rng& rng) {

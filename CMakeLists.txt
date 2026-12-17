@@ -32,6 +32,7 @@ add_executable(PaxImperia MACOSX_BUNDLE
   src/game/Game.cpp
   src/ui/GalaxyMap.cpp
   src/ui/BridgeScreen.cpp
+  src/ui/SectorScreen.cpp
   src/media/Movie.mm
   src/media/Music.mm
   src/media/Sound.cpp

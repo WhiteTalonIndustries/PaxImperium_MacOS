@@ -23,6 +23,7 @@
 #include "ui/GameSetupScreen.h"
 #include "ui/DesignerScreen.h"
 #include "ui/BridgeScreen.h"
+#include "ui/SectorScreen.h"
 #include "core/Settings.h"
 #include "game/Universe.h"
 #include "game/Game.h"
@@ -50,9 +51,10 @@ struct Options {
     bool soundCheck = false;
     bool speciesDump = false;
     int galaxySeed = -1, galaxyStars = 20, previewSeed = -1;
-    int simMs = 0;
+    int simMs = 0;         // --sim-ms N: advance animations N ms before a --shot
+    int gameScreen = 11;   // --screen N: with --newgame … --shot, the screen to render (11 bridge, 12 sector)
     bool custom = false;   // --custom: species screen starts in custom mode (tests)
-    int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms         // --sim-ms N: advance animations N ms before a --shot
+    int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms
 };
 
 Options ParseArgs(int argc, char** argv) {
@@ -82,6 +84,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--galaxy") { o.galaxySeed = std::atoi(next().c_str()); o.galaxyStars = std::atoi(next().c_str()); }
         else if (a == "--preview-dump") o.previewSeed = std::atoi(next().c_str());
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
+        else if (a == "--screen") o.gameScreen = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--custom") o.custom = true;
         else if (a == "--help" || a == "-h") {
@@ -165,7 +168,7 @@ int main(int argc, char** argv) {
         const Game g = Game::New(ng, assets.species(), assets.strings(), rng);
         int contacts = 0;
         for (const auto& row : g.relation) for (int r : row) contacts += r == 1;
-        std::printf("selected star %d planet %d contacts %d player first contacts %zu\n", g.selectedStar, g.selectedPlanet,
+        std::printf("selected star %d planet %d contacts %d player first contacts %zu\n", g.selectedStar, g.selected.kind == Selection::Kind::Planet ? g.selected.index : -1,
                     contacts, g.pendingFirstContacts.size());
         for (const Empire& e : g.empires) {
             const Planet& p = g.universe.stars[size_t(e.homeStar)].planets[size_t(e.homePlanet)];
@@ -266,6 +269,8 @@ int main(int argc, char** argv) {
     Game game;
     BridgeScreen bridge;
     bool inBridge = false;
+    SectorScreen sector;
+    bool inSector = false;
     bool inDesigner = false;
     const std::string specDataPath = opt.dataDir + "/SpecData";
     auto openSpecies = [&] {  // screen 8; FUN_00488530 → FUN_00485620(3)
@@ -300,22 +305,40 @@ int main(int argc, char** argv) {
         if (inSpecies) species.leave();
         leaveSetup();
         if (inBridge) bridge.leave();
-        inSpecies = inSubScreen = inDesigner = inBridge = false;
+        if (inSector) sector.leave();
+        inSpecies = inSubScreen = inDesigner = inBridge = inSector = false;
         SDL_StopTextInput(window);
         if (opt.shot.empty()) music.playTrack(2);
     };
     // Screen 11, the bridge (FUN_00449c80): music track 14 (FUN_0044a0a0 → FUN_00485620(0xe)).
+    auto leaveGameScreens = [&] {
+        if (inBridge) bridge.leave();
+        if (inSector) sector.leave();
+        inBridge = inSector = false;
+    };
     auto openBridge = [&] {
+        leaveGameScreens();
         if (!bridge.init(assets, opt.shot.empty() ? &sound : nullptr, game)) { std::fprintf(stderr, "failed to load the bridge\n"); return; }
         inBridge = true;
         SDL_StopTextInput(window);
-        if (opt.shot.empty()) music.playTrack(14);
+        if (opt.shot.empty() && music.currentTrack() != 14) music.playTrack(14);
     };
-    // Screens reached from the bridge that are not ported yet.
+    // Screen 12, the Sector Display (FUN_0049a760): music track 14 (FUN_0049ab70).
+    auto openSector = [&] {
+        leaveGameScreens();
+        if (!sector.init(assets, opt.shot.empty() ? &sound : nullptr, game)) { std::fprintf(stderr, "failed to load the sector display\n"); return; }
+        inSector = true;
+        SDL_StopTextInput(window);
+        if (opt.shot.empty() && music.currentTrack() != 14) music.playTrack(14);
+    };
+    // FUN_0045e720 for the in-game screens; the ones not ported yet only report.
     auto openGameScreen = [&](int screenId) {
         static const char* names[] = {"Sector Display", "Research", "Planetary Surface", "Ship Design",
                                       "Domestic Policy", "Fleet Command", "Foreign Affairs", "Game Options"};
-        if (screenId >= 12 && screenId <= 19)
+        if (screenId == 11) openBridge();
+        else if (screenId == 12) openSector();
+        else if (screenId == 19) backToMenu();  // Game Options is not ported yet: back to the main menu
+        else if (screenId >= 13 && screenId <= 18)
             std::fprintf(stderr, "screen %d (%s) is not ported yet\n", screenId, names[screenId - 12]);
     };
     if (!opt.newGame.empty() && !opt.shot.empty()) {  // --newgame ... --shot: render the bridge of a new game
@@ -325,8 +348,11 @@ int main(int argc, char** argv) {
         newGame.difficulty = opt.newGame[3];
         newGame.design = assets.species()[size_t(opt.newGame[4])];
         game = Game::New(newGame, assets.species(), assets.strings(), GameRng());
-        openBridge();
-        for (int t = 0; t <= opt.simMs; t += 16) bridge.update(uint64_t(t));
+        openGameScreen(opt.gameScreen);
+        for (int t = 0; t <= opt.simMs; t += 16) {
+            if (inBridge) bridge.update(uint64_t(t));
+            if (inSector) sector.update(uint64_t(t));
+        }
     }
     if (opt.view == 11000) openSpecies();
     else if (opt.view == 10000) openSetup();
@@ -384,11 +410,10 @@ int main(int argc, char** argv) {
                 else if (k == SDLK_F12) showBrowser = !showBrowser;
                 else if (k == SDLK_D && !showBrowser) debugOverlay = !debugOverlay;
                 else if (inBridge && !showBrowser) {
-                    if (const int sc = bridge.key(k)) {
-                        // Game Options (Esc, screen 19) is not ported yet: Esc returns to the main menu for now.
-                        if (sc == 19) backToMenu();
-                        else openGameScreen(sc);
-                    }
+                    if (const int sc = bridge.key(k)) openGameScreen(sc);
+                }
+                else if (inSector && !showBrowser) {
+                    if (const int sc = sector.key(k)) openGameScreen(sc);
                 }
                 else if ((inSubScreen || inSpecies || inSetup || inDesigner) && k == SDLK_ESCAPE) backToMenu();
                 else if (inSetup) setup.key(k);
@@ -458,10 +483,13 @@ int main(int argc, char** argv) {
                         if (e.type == SDL_EVENT_MOUSE_MOTION) bridge.mouseMove(gx, gy);
                         else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) bridge.mouseDown(gx, gy, e.button.clicks);
                         else if (left) {
-                            if (const int sc = bridge.mouseUp(gx, gy)) {
-                                if (sc == 19) backToMenu();  // Game Options not ported yet
-                                else openGameScreen(sc);
-                            }
+                            if (const int sc = bridge.mouseUp(gx, gy)) openGameScreen(sc);
+                        }
+                    } else if (inSector) {
+                        if (e.type == SDL_EVENT_MOUSE_MOTION) sector.mouseMove(gx, gy);
+                        else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) sector.mouseDown(gx, gy, e.button.clicks);
+                        else if (left) {
+                            if (const int sc = sector.mouseUp(gx, gy)) openGameScreen(sc);
                         }
                     } else if (inSubScreen) {
                         if (e.type == SDL_EVENT_MOUSE_MOTION) subScreen.setHover(subScreen.buttonAt(gx, gy));
@@ -502,12 +530,13 @@ int main(int argc, char** argv) {
                      "F12 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
         } else {
             ViewScreen& vs = inSpecies ? species.view() : inSetup ? setup.view() : inDesigner ? designer.view()
-                           : inBridge ? bridge.view() : inSubScreen ? subScreen : menu.view();
+                           : inBridge ? bridge.view() : inSector ? sector.view() : inSubScreen ? subScreen : menu.view();
             if (inBridge) bridge.update(opt.shot.empty() ? SDL_GetTicks() : uint64_t(opt.simMs));
+            if (inSector) sector.update(opt.shot.empty() ? SDL_GetTicks() : uint64_t(opt.simMs));
             if (inDesigner) designer.update(SDL_GetTicks());
             if (inSpecies && opt.shot.empty()) species.update(SDL_GetTicks());
             if (inSetup) setup.update(SDL_GetTicks());
-            vs.draw(screen, (inBridge && !opt.shot.empty()) ? uint64_t(opt.simMs) : SDL_GetTicks());
+            vs.draw(screen, ((inBridge || inSector) && !opt.shot.empty()) ? uint64_t(opt.simMs) : SDL_GetTicks());
             screen.present();
             if (debugOverlay) {
                 const float ts = std::max(1.0f, std::round(density));

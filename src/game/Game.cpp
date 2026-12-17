@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <deque>
 
@@ -76,6 +77,10 @@ Fleet MakeFleet(int star, int planet, Rng& rng) {
     f.angle = double(int(rng.next(3600))) * 0.1;
     f.angularSpeed = 50.0 / double(f.orbitRadius);
     if (int(rng.next(100)) < 30) f.angularSpeed = -f.angularSpeed;
+    // FUN_0049a0a0: one orbit step straight away.
+    f.angle += f.angularSpeed;
+    while (f.angle >= 360.0) f.angle -= 360.0;
+    while (f.angle < 0.0) f.angle += 360.0;
     return f;
 }
 
@@ -104,6 +109,17 @@ int Game::planetOwner(int star, int planet) const {
     for (const Empire& e : empires)
         if (e.homeStar == star && e.homePlanet == planet) return e.index;
     return -1;
+}
+
+Point Game::fleetPosition(const Fleet& f) const {
+    // FUN_0049a0a0: centre (the planet's position) + r·(cos, sin), truncated.
+    Point c{kSystemCentre, kSystemCentre};
+    if (f.star >= 0 && f.planet >= 0) {
+        const Planet& p = universe.stars[size_t(f.star)].planets[size_t(f.planet)];
+        c = {kSystemCentre + p.offset.x, kSystemCentre + p.offset.y};
+    }
+    const double r = f.angle * 3.141593 * 0.005555555555555556;
+    return {int(std::cos(r) * f.orbitRadius + c.x), int(std::sin(r) * f.orbitRadius + c.y)};
 }
 
 bool Game::presentAt(int empire, int star) const {
@@ -227,7 +243,7 @@ Game Game::New(const NewGameSettings& settings, const std::vector<SpeciesDesign>
                 e.fleets.push_back(std::move(f));
             }
         }
-        if (e.index == g.player) g.selectedPlanet = best;         // FUN_00499300
+        if (e.index == g.player) g.selected = {Selection::Kind::Planet, best};         // FUN_00499300
     }
     g.rngCallsAfterUniverse = rng.calls() - callsBefore;
     g.updateKnowledge();

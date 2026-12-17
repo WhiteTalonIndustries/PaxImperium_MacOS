@@ -333,6 +333,40 @@ hover label. Star icon (`FUN_0047a930`, Universe.img, +100 on the bridge): unkno
 20032 1..3 or 200, 20033 < 1. Hover (`FUN_00455180`): nearest star within 40 units (`FUN_00499430`); after 400 ms
 its name in pft10 (large: pft14), 2 px right of the star, kept inside the pane; colour 0x16 / 0x52 if known,
 0x10 / 0xb3 if not. Click selects the star; double-click selects it and opens screen 12 (`FUN_004555d0` state 5).
+The pane redraws every 40 ms (+0x78, `FUN_00454d50`); each redraw advances the marker one frame.
+
+**System mode** (`FUN_004556d0`, the selected star). System space is 441 × 441 with the star at (220, 220);
+pane = `trunc(size · s / 441 + 0.5)` per axis, so orbits come out as ellipses. Objects are 40 × 40 boxes around
+their position (`FUN_00499f90`); positions are `trunc(centre + r · cos/sin)` (`FUN_0049a0a0`). Drawing order:
+1. Background Universe.img `1 + star index % 7` (441×261; large style only, `FUN_004565e0`).
+2. Unknown star: "Unexplored", pft12, 0x19, right-aligned at (right − 2, top + 31).
+3. Star (`FUN_004898a0`): Universe.img `(type + 100)·50 + f`, f 0..14 every 100 ms (small style +1000: not in the archive).
+4. If known: gates (`FUN_004a53c0`: Universe.img 8000 + f every 66 ms; idle gates skip 8..36, so they are a dot
+   until +0x8c starts the full 0..44 vortex; selected: destination name pft10 centred 16 below, 0x16 / 0x19 unknown),
+   planets (`FUN_0046adf0`: Planets.img `image + rotation + 20·trunc(norm(angle − 5) / 10)`, rotation 0..19 every
+   125 ms, 720 frames = 36 light directions × 20; owner's flag Empire.img 6000 + flag at (−15, −15) top-left when
+   observed; moons Universe.img 28 at `planet + r·cos/sin(whole degree)`, one orbit step per redraw; selected: name
+   pft9 centred at y + classValue / 2, colour by attitude 0x12 / 0x10 / 0x16, else 0xff), then if observed
+   fleets (`FUN_00436230`: Infra.img `(fleet style + 1)·50 + heading`, flag at (−15, −15)).
+   Small-style icons: planets 20054 + {own 1, 4..6 → 2, 1..3 → 3, < 1 → 4}, gates 20059, fleets 20060–20063 — none
+   of these are in the shipped Universe.img.
+5. Star only seen before: every other row of the pane in 0xb5 (`FUN_00442b70`).
+6. Star name, pft12, right-aligned at (right − 2, top + 15), 0x16 (0x19 unknown).
+7. Marker (`FUN_00456280`) on the selected object if it is at this star (`FUN_00454f40`), else at the pane origin.
+
+Click (`FUN_00455320` → `FUN_00479260`): in a known system the nearest of fleet / planet / gate / star whose box
+holds the point becomes the selection (universe +0x9c58, `FUN_00499300`).
+
+Draw anchors (`FUN_0042f3f0`): 5 centred, 10 top-left, 11 bottom-left, 7 bottom-centre, 13 right-middle, ….
+Fonts: `DAT_004da350` pft10, `354` pft11, `358` pft12, `35c` pft14.
+
+## Sector Display — screen 12 (`FUN_0049a760`, view 13000, palette 5, cursor 0x32, music 14)
+Setup `FUN_0049a920` / `FUN_0049a980` / `FUN_0049ab70`; listener `FUN_0049ac60`. Pane 13100 (441×261, large style)
+shows the selected star's system and 13101 (266×134) the galaxy: empire +0x52c is 1 after a new game
+(`FUN_0049b590`). 13102 SWAP VIEWS (`FUN_0049b540`) would exchange them, but the button is hidden and disabled in
+the view and nothing shows it. 13103 GOVERNOR. Left panels by the selection type (`FUN_0049bde0` →
+`FUN_0049b5c0`): 13800 planet (13803–13806 values for STR# 39000 rows), 13920 lists, 13104; command icon groups
+13200 / 13220 / 13230 / 13240 (STR# 13000: Main Control, Zoom In/Out, BUILD, DELETE, …) — not ported yet.
 
 ## Sounds
 - `FUN_00485940(id, loop)` plays a sound by numeric ID through Miles. IDs below 33000 use the effects volume

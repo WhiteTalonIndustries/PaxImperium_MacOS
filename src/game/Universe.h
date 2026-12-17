@@ -20,6 +20,11 @@ namespace pax {
 
 struct Point { int x = 0, y = 0; };
 
+// The star system view's space is 441 × 441 units (scaled to the pane per axis, FUN_004562f0) with
+// the star at (220, 220) (the star's map object +4/+8).
+constexpr int kSystemSpace = 441;
+constexpr int kSystemCentre = 220;
+
 struct MoonOrbit {
     int radius = 0;           // 20..24
     double angle = 0;         // degrees
@@ -41,7 +46,7 @@ struct Planet {
     double angle = 0;         // orbit angle, degrees
     double angularSpeed = 0;  // degrees per tick; negative = retrograde
     Point offset;             // position relative to the star centre in the system view
-    int field44 = 0;          // +0x44 = rand(20) in the constructor (TBD, likely a rotation frame)
+    int rotation = 0;         // +0x44: rotation frame 0..19 (rand(20) in the constructor), +1 every 125 ms
     std::array<MoonOrbit, 18> moonOrbits{};  // constructor FUN_0046a6b0; `moons` of them are used
 };
 
@@ -50,6 +55,7 @@ struct Gate {
     double angle = 0;         // degrees, towards the destination star
     Point offset;             // 175 units from the star centre
     int frame = 0;            // animation frame 0..44 of Universe.img 8000 (FUN_004a50f0)
+    bool active = false;      // +0x8c: playing the full 0..44 cycle (a ship jumping); idle skips 8..36
 };
 
 struct Star {

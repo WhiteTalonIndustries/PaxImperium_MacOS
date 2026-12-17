@@ -188,6 +188,8 @@ glyph:  u32 width; if width ≠ 0: u32 size, size bytes of 1-bpp MSB-first rows 
 ```
 Face 0 is plain and face 1 is bold (pft18 has only bold). The game's font IDs (`FUN_004640f0`) are
 0 pft9, 1 pft10, 2 pft11, 3 pft12, 4 pft14 and 6 pft8. Adding 0x80 selects bold.
+Each character advances by its glyph width **minus 1**: the font's spacing byte (+0x24) is set to 1 by
+`FUN_0043b5c0` and subtracted per character in both measuring (`FUN_0043b980`) and drawing (`FUN_0043bcb0`).
 
 ## VIEW — UI layouts (`Data/ViewData`, 32 views)
 A PowerPlant-style serialized pane tree. **All 32 views parse to their exact last byte** with the table
@@ -465,3 +467,21 @@ The home colony (planet +0x210) starts with maximum population 40 = population, 
       -scriptPath re/ghidra -postScript ExportDecomp.java $PWD/re/out/pax2_decomp.c
   ```
   (JDK 21 is rejected by Ghidra 12.) Output is gitignored: it is derived from copyrighted code.
+
+## Ship build list 13920 (sector panel mode 0x3660)
+
+Opened by 13203 BUILD A SHIP. Shows 13920 + 13600, hides 13104/13105 and the icon groups;
+a map click re-selects and returns to the normal panels.
+
+- Group 13920: Main.img background 13003. 13921 planet name, 13924 column header (class 8034:
+  u32, u32 count, 29-byte items {u16 list, u8 idx, u8 align, i32 x,y,w,h (view coords), font +26, colour +28};
+  STR# 20004 TYPE/NAME), 13922 rows (14 px, code at x+5, name at x+40, pft10, selected = empire
+  +0x548 colour 0x1c, else 0x9f), 13923 scrollbar (track +50, arrows +200), 13925 design view,
+  13927 BUILD SHIP (STR# 20000/39), "Build how many?" STR# 13920/0. Double-click on a row = 14022.
+- Design view: Combat.img ship (category + (fleetStyle+1)*10)*100 + frame+1, 32 frames at 66 ms;
+  title code+" "+name pft11 colour 0x45; labels STR# 21000 indices 0,1,9,4,13 then 10,11.
+- Designs: empire +0x568, 100 slots; design +0x8 name, +0x14 code, +0x60 category, +0x64 hull,
+  +0x98 empire. Human start (FUN_0046d950): Scout/Destroyer/Transport (STR# 26000/27..29),
+  code = STR# 20005[cat] + per-category count (+0x770): SC0, DD0, TN0. Empire +0x548 = 1.
+- Stat values (FUN_0047d0e0 colonize, 47cbb0 jump, 47d7d0 speed, 47c6e0 strength, 47d210 cost,
+  47c520 maintenance, 47d5c0 hp) need hull/component data and are not ported yet.

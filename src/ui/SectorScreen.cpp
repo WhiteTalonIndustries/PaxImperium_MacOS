@@ -12,7 +12,10 @@ constexpr uint32_t kPlanetIcons = 13200, kFleetIcons = 13220, kBuildIcons = 1323
 constexpr uint32_t kStarIcons = 13600, kGroup13700 = 13700, kGovernorPanel = 13800, kFleetList = 13900,
                    kFleetShips = 13901, kShipList = 13920;
 constexpr uint32_t kGovernorButton = 13103, kFire = 13801, kPortrait = 13802, kGovernorText = 13811;
-constexpr int kModeStructures = 0x3395, kModeBuild = 0x3397, kModeGovernor = 0x35e8;  // also 0x3660 ship list (TBD)
+constexpr uint32_t kShipName = 13921, kShipRows = 13922, kShipScroll = 13923, kShipColumns = 13924, kDesignView = 13925,
+                   kBuildShip = 13927, kShipRowsDouble = 14022;
+constexpr int kRowHeight = 14;  // FUN_004610b0 +0x20
+constexpr int kModeStructures = 0x3395, kModeBuild = 0x3397, kModeGovernor = 0x35e8, kModeShipList = 0x3660;
 // The structure types behind the 13231–13236 (BUILD) and 13241–13246 icons (FUN_0049b270 / FUN_0049b3a0).
 constexpr int kIconStructure[6] = {9, 7, 8, 10, 6, 5};
 
@@ -54,6 +57,10 @@ bool SectorScreen::init(Assets& assets, Sound* sound, Game& game) {
     info_.init(assets, game);
     applyLayout();
     select();
+    view_.setCustomDraw(kShipRows, [this](Screen& s, const Pane& p, int x, int y) { drawShipRows(s, x, y, p.rect.w, p.rect.h); });
+    view_.setCustomDraw(kShipColumns, [this](Screen& s, const Pane& p, int, int) { drawColumns(s, p); });
+    view_.setCustomDraw(kShipScroll, [this](Screen& s, const Pane& p, int x, int y) { drawScrollbar(s, p, x, y); });
+    view_.setCustomDraw(kDesignView, [this](Screen& s, const Pane& p, int x, int y) { drawDesign(s, x, y, p.rect.w, p.rect.h); });
     view_.setCustomDraw(kPortrait, [this](Screen& s, const Pane& p, int x, int y) { drawGovernor(s, x, y, p.rect.w, p.rect.h); });
     view_.setCustomDraw(kInfo, [this](Screen& s, const Pane& p, int x, int y) { info_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     view_.setCustomDraw(kLargeMap, [this](Screen& s, const Pane& p, int x, int y) { large_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
@@ -90,9 +97,14 @@ void SectorScreen::showPanels(int mode) {
     for (uint32_t id : {kShipList, kFleetList, kFleetShips, kPlanetIcons, kFleetIcons, kBuildIcons, kStructureIcons,
                         kStarIcons, kGroup13700, kGovernorPanel})
         show(id, false);
-    show(kIconName, true);
-    show(kInfo, mode != kModeGovernor);
+    show(kIconName, mode != kModeShipList);
+    show(kInfo, mode != kModeGovernor && mode != kModeShipList);
     switch (mode) {
+    case kModeShipList:
+        show(kStarIcons, true);
+        show(kShipList, true);
+        fillShipList();
+        break;
     case kModeGovernor:
         show(kStarIcons, true);
         show(kGovernorPanel, true);
@@ -181,6 +193,105 @@ void SectorScreen::fillGovernor() {
     view_.setLabelText(kGovernorText, str.get(83, 5) + star + str.get(83, 6));
 }
 
+// FUN_0049be90: one row per design of the player's (FUN_0046e270 over the 100 slots), the one last
+// picked (+0x548) selected and shown in 13925, and the planet's name in 13921.
+void SectorScreen::fillShipList() {
+    const Game& g = *game_;
+    const Empire& e = g.playerEmpire();
+    shipRows_.clear();
+    for (int i = 0; i < int(e.designs.size()); ++i) shipRows_.push_back(i);
+    std::string name;
+    if (shown_.kind == Selection::Kind::Planet && g.selectedStar >= 0)
+        name = g.universe.stars[size_t(g.selectedStar)].planets[size_t(shown_.index)].name;
+    view_.setLabelText(kShipName, name);
+    designFrame_ = 0;
+    designLast_ = now_;
+}
+
+void SectorScreen::drawShipRows(Screen& s, int x, int y, int w, int h) {
+    // Rows stack from the top, 14 pixels each; the text (pft10) sits on the row's bottom less the
+    // descent: the design's code at +5, its name at +40. The picked row is drawn in 0x1c, others 0x9f.
+    const Empire& e = game_->playerEmpire();
+    bool bold = false;
+    const Font& font = assets_->fonts().byId(1, &bold);
+    const int descent = font.height() - font.ascent(bold);
+    for (size_t r = 0; r < shipRows_.size(); ++r) {
+        const int top = y + int(r) * kRowHeight;
+        if (top >= y + h) break;
+        const ShipDesign& d = e.designs[size_t(shipRows_[r])];
+        const uint8_t color = shipRows_[r] == e.buildDesign ? 0x1c : 0x9f;
+        const int baseline = top + kRowHeight - descent;
+        (void)w;
+        font.draw(s, d.code, x + 5, baseline, color, bold);
+        font.draw(s, d.name, x + 40, baseline, color, bold);
+    }
+}
+
+// FUN_00494210 per column: the title (STR# list/index of the item) centred in its rect, pft10, 0x1c.
+// The item's background fill (flag +0x1c, colour +0x20) is not reproduced: its colour is not read
+// from the view and the panel picture is dark there anyway.
+void SectorScreen::drawColumns(Screen& s, const Pane& p) {
+    const std::vector<uint8_t>& d = p.data;
+    if (d.size() < 8) return;
+    const auto rd32 = [&](size_t o) { return int32_t(d[o] | d[o + 1] << 8 | d[o + 2] << 16 | uint32_t(d[o + 3]) << 24); };
+    const int count = rd32(4);
+    for (int k = 0; k < count && 8 + size_t(k + 1) * 29 <= d.size(); ++k) {
+        const size_t o = 8 + size_t(k) * 29;
+        const uint32_t list = uint32_t(d[o] | d[o + 1] << 8), index = d[o + 2];
+        const int cx = view_.view().rect.x + rd32(o + 4), cy = view_.view().rect.y + rd32(o + 8);
+        const int cw = rd32(o + 12), ch = rd32(o + 16);
+        bool bold = false;
+        const Font& font = assets_->fonts().byId(d[o + 26], &bold);
+        const std::string& t = assets_->strings().get(list, index);
+        font.draw(s, t, cx + (cw - font.measure(t, bold)) / 2, cy + ch - (font.height() - font.ascent(bold)), d[o + 28], bold);
+    }
+}
+
+// FUN_00478720: the track, then the up and down arrows, then the thumb. While the list fits (+0xb0
+// clear) the track is drawn as image + 50 and the arrows as image + 200 (disabled), with no thumb.
+// The arrows' places come from the layout code (not reversed): the top and bottom of the bar here.
+void SectorScreen::drawScrollbar(Screen& s, const Pane& p, int x, int y) {
+    const std::vector<uint8_t>& d = p.data;
+    if (d.size() < 20) return;
+    const auto rd32 = [&](size_t o) { return uint32_t(d[o] | d[o + 1] << 8 | d[o + 2] << 16 | uint32_t(d[o + 3]) << 24); };
+    const uint32_t track = rd32(4), up = rd32(8), down = rd32(12);
+    const IndexedImage* t = assets_->image("Main", track + 50);
+    if (!t) t = assets_->image("Main", track);
+    if (t) s.blit(*t, x, y);
+    if (const IndexedImage* a = assets_->image("Main", up + 200)) s.blit(*a, x, y);
+    if (const IndexedImage* b = assets_->image("Main", down + 200)) s.blit(*b, x, y + p.rect.h - b->height);
+}
+
+// FUN_00482de0 / FUN_00482e30 / FUN_00483330 (mode 2): the design's ship turning (Combat.img
+// (category + (fleet style + 1)·10)·100 + 1 + frame, centred 70 below the middle), its code and name
+// centred at the top (pft11, 0x45), then Hit Points, Colonize, Jump Range, Speed, Strength (pft10, labels
+// at +18, values at +87) and Build Cost, Maintenance (labels at +12, values at +97).
+void SectorScreen::drawDesign(Screen& s, int x, int y, int w, int h) {
+    const Empire& e = game_->playerEmpire();
+    if (e.buildDesign < 0 || e.buildDesign >= int(e.designs.size())) return;
+    const ShipDesign& d = e.designs[size_t(e.buildDesign)];
+    while (now_ - designLast_ >= 66) {
+        designLast_ += 66;
+        if (++designFrame_ > 31) designFrame_ = 0;
+    }
+    const uint32_t ship = uint32_t((d.category + (e.fleetStyle + 1) * 10) * 100 + designFrame_ + 1);
+    if (const IndexedImage* img = assets_->image("Combat", ship))
+        s.blitClipped(*img, x + w / 2 - img->width / 2, y + h / 2 + 70 - img->height / 2, x, y, w, h);
+    bool bold = false;
+    const Font& title = assets_->fonts().byId(2, &bold);
+    const std::string t = d.code + " " + d.name;
+    title.draw(s, t, x + w / 2 - title.measure(t, bold) / 2, y + 14, 0x45, bold);
+    const Font& f = assets_->fonts().byId(1, &bold);
+    const Strings& str = assets_->strings();
+    int row = 0;
+    for (uint32_t k : {0u, 1u, 9u, 4u, 13u}) f.draw(s, str.get(21000, k), x + 18, y + 32 + 16 * row++, 0x45, bold);
+    f.draw(s, str.get(21000, 10), x + 12, y + 114, 0x45, bold);
+    f.draw(s, str.get(21000, 11), x + 12, y + 130, 0x45, bold);
+    // TBD: the values — hit points (+0x30 / +0x2c), colonize (a colony pod, FUN_0047d0e0), jump range
+    // (FUN_0047cbb0), speed (FUN_0047d7d0), strength (FUN_0047c6e0), build cost (FUN_0047d210) and
+    // maintenance (FUN_0047c520) — come from the hull and components, not ported yet.
+}
+
 // FUN_00469860: the officer's portrait, Advisors.img image + (variant + 1)·50 centred, where the variant
 // is the third argument of FUN_00469840 (0 here; each officer has the two pictures +50 and +100). The
 // pane's 50 ms counter (FUN_004697a0, 0..39) only makes it redraw. A specialist (not shown here) also
@@ -208,6 +319,12 @@ int SectorScreen::command(uint32_t id) {
         cursorMode_ = 0;
         return 17;
     case 13205: showPanels(kModeStructures); return 0;  // SCRAP/DOWNGRADE ORBITAL
+    case 13203: showPanels(kModeShipList); return 0;    // BUILD A SHIP (FUN_0049b5c0(0x3660), FUN_0049be90)
+    case kBuildShip:
+    case kShipRowsDouble:
+        // FUN_0049bfb0: orders the picked design from the Shipyard — not ported yet.
+        std::fprintf(stderr, "sector command %u (BUILD SHIP) is not ported yet\n", id);
+        return 0;
     case 13207: showPanels(kModeBuild); return 0;       // BUILD (structures)
     // The fleet's map orders: the cursor changes (FUN_00454e60: 0x6e, 0x82 / 0x136, 0xe6 / 0x122) and the
     // next map click gives the order. TBD: the cursors and the orders themselves.
@@ -221,7 +338,7 @@ int SectorScreen::command(uint32_t id) {
         return 0;
     }
     // Not ported yet: 13202 colonise (FUN_0049b440, an order to a fleet at the star), 13203 BUILD A SHIP
-    // (0x3660: the list 13920, FUN_0049be90), 13204 ABANDON PLANET / 13241–13246 scrap (dialog 26 via
+    // (done above), 13204 ABANDON PLANET / 13241–13246 scrap (dialog 26 via
     // FUN_0049b1f0 / FUN_0049b3a0), 13206 repair (FUN_0049b140), 13224 INTERDICT WITH FLEET (an order),
     // 13231–13236 building a structure (FUN_0049b270).
     if ((id >= 13202 && id <= 13207) || id == 13224 || (id >= 13231 && id <= 13246))
@@ -258,11 +375,26 @@ void SectorScreen::mouseDown(int gx, int gy, int clicks) {
         // A double-click on a star asks for screen 12 (FUN_004555d0 state 5): here that only selects it.
         if (clicks >= 2) m->doubleClick(lx, ly, w, h);
         else m->click(lx, ly, w, h);
+        // A map click re-selects (message 0x3ec → FUN_0049bde0) even when the object is the same,
+        // which leaves the governor, ship list and structure panels.
+        if (panelMode_ != 0 && panelMode_ != 1 && panelMode_ != 2) select();
         return;
     }
-    if (const Pane* p = FindPane(view_.view().panes, kInfo); p && p->rect.contains(gx, gy)) {
+    if (const Pane* p = FindPane(view_.view().panes, kInfo); p && p->visible && p->rect.contains(gx, gy)) {
         info_.click(gx - p->rect.x, gy - p->rect.y);
         return;
+    }
+    // List 13922 (message 13922, a double-click 14022): picks a design (FUN_0049c090 sets +0x548).
+    if (const Pane* p = FindPane(view_.view().panes, kShipRows); p && p->rect.contains(gx, gy)) {
+        const Pane* group = FindPane(view_.view().panes, kShipList);
+        if (group && group->visible) {
+            const size_t r = size_t((gy - p->rect.y) / kRowHeight);
+            if (r < shipRows_.size()) {
+                game_->empires[size_t(game_->player)].buildDesign = shipRows_[r];
+                if (clicks >= 2) command(kShipRowsDouble);
+            }
+            return;
+        }
     }
     view_.mouseDown(gx, gy);
 }

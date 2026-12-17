@@ -72,6 +72,14 @@ struct Officer {
     }
 };
 
+// A ship design (class 0x4bdeb0, the empire's +0x568 slots). Only what the Sector Display shows so
+// far; hull (+0x64, HullData 2000 + category) and components (+0x68…) are not ported yet.
+struct ShipDesign {
+    int category = 0;             // +0x60: 0 Scout, 1 Destroyer, 2 Transport, 3 Cruiser, 4 Battleship, 5 Carrier
+    std::string name;             // +0x08
+    std::string code;             // +0x14: STR# 20005[category] + the empire's count of that category
+};
+
 struct Empire {
     int index = 0;                // +0x4a4
     bool human = false;           // class 0x1bbf (human) or 0x1bbe (computer)
@@ -83,6 +91,9 @@ struct Empire {
     int sectorLayout = 1;         // +0x52c: Sector Display 1 = system view large, galaxy small; 0 = swapped
     std::vector<Fleet> fleets;
     std::vector<Officer> officers;  // in creation order (the original list is newest first)
+    std::vector<ShipDesign> designs;  // slots 0.. (the original has 100, +0x568)
+    std::array<int, 6> designCount{};  // +0x770: designs made per category (the next code number)
+    int buildDesign = 1;          // +0x548: the design last picked in the ship build list
     const Officer* governor(int star) const {  // FUN_0046df50(5, star)
         for (const Officer& o : officers)
             if (o.role == 5 && o.star == star) return &o;

@@ -70,6 +70,12 @@ void MakeHomeworld(Planet& p, const Empire& e, int difficulty) {
 }
 
 // FUN_00499fc0 for a fleet orbiting its planet at radius 30.
+// FUN_0046e090: a design joins the first free slot, coded by category and count ("SC0").
+void AddDesign(Empire& e, ShipDesign d, const Strings& strings) {
+    d.code = strings.get(20005, uint32_t(d.category)) + std::to_string(e.designCount[size_t(d.category)]++);
+    e.designs.push_back(std::move(d));
+}
+
 // FUN_00469030. Politician species (cultural trait 2, FUN_00472d20) get better officers.
 Officer MakeOfficer(const Empire& e, int role, int star, Rng& rng) {
     Officer o;
@@ -228,9 +234,15 @@ Game Game::New(const NewGameSettings& settings, const std::vector<SpeciesDesign>
     for (size_t i = 0; i < g.empires.size(); ++i) g.empires[i].index = int(i);
     // FUN_0046e670: each empire object starts with one specialist per role 0–3 (FUN_00469030). These
     // rolls come before the universe generator reseeds, so they do not shift anything after.
-    for (Empire& e : g.empires)
+    for (Empire& e : g.empires) {
         for (int role = 0; role < 4; ++role)
             e.officers.push_back(MakeOfficer(e, role, -1, rng));
+        // FUN_0046d950: the player's starting designs Scout, Destroyer, Transport (STR# 26000/27–29), hull
+        // category = index; their components (FUN_00406920) are not ported. The AI's (FUN_00428380, one
+        // per category 0–5, rolling dice) are not ported either.
+        if (e.human)
+            for (int i = 0; i < 3; ++i) AddDesign(e, ShipDesign{i, strings.get(26000, uint32_t(27 + i)), {}}, strings);
+    }
 
     // FUN_00497e00 (reseeds).
     const uint32_t callsPre = rng.calls();

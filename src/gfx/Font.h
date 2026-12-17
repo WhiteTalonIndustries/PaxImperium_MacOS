@@ -23,6 +23,7 @@ public:
 
 private:
     struct Glyph { int width = 0, rowBytes = 0; std::vector<uint8_t> bits; };
+    static int advance(const Glyph& g);
     struct Face { int ascent = 0; bool present = false; std::array<Glyph, 256> glyphs; };
     const Face& face(bool bold) const { return (bold && faces_[1].present) || !faces_[0].present ? faces_[1] : faces_[0]; }
     int height_ = 0;

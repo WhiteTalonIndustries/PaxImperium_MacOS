@@ -47,10 +47,14 @@ bool Font::load(const std::string& path) {
     return faces_[0].present || faces_[1].present;
 }
 
+// FUN_0043b980 / FUN_0043bcb0: each character advances by its glyph width less the font's spacing
+// byte (+0x24), which FUN_0043b5c0 sets to 1 for every font.
+int Font::advance(const Glyph& g) { return g.width > 0 ? g.width - 1 : 0; }
+
 int Font::measure(std::string_view text, bool bold) const {
     const Face& f = face(bold);
     int w = 0;
-    for (unsigned char c : text) w += f.glyphs[c].width;
+    for (unsigned char c : text) w += advance(f.glyphs[c]);
     return w;
 }
 
@@ -70,7 +74,7 @@ void Font::draw(Screen& s, std::string_view text, int x, int baseline, uint8_t c
                 if (sx >= 0 && sx < Screen::kWidth) px[size_t(sy) * Screen::kWidth + sx] = color;
             }
         }
-        x += g.width;
+        x += advance(g);
     }
 }
 

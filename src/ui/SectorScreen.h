@@ -7,7 +7,7 @@
 //   13101  map pane, small style: the galaxy (mode 0)
 //   13102  SWAP VIEWS (message 13102, FUN_0049b540: swaps the two panes' modes, stored in the empire's
 //          +0x52c). The button is hidden and nothing shows it, so the layout above is what players see.
-//   13103  GOVERNOR (TBD)
+//   13103  GOVERNOR: shows / hides the governor panel 13800 for the selected star (message 13103)
 //   13104  the selected star / planet / fleet (class 19650, ui/SectorInfoPanel)
 //   13105  one line under the command icons: the name of the icon under the mouse (STR# 13100)
 //   13200 / 13220  command icons (class 8039) for a planet / a fleet; 13230 / 13240 the planet's
@@ -47,6 +47,8 @@ private:
     void showPanels(int mode);     // FUN_0049b5c0
     void showName(uint32_t pane);  // FUN_0049c670
     int command(uint32_t id);      // listener FUN_0049ac60, icon messages
+    void fillGovernor();           // FUN_0049c0f0
+    void drawGovernor(Screen& s, int x, int y, int w, int h);  // class 19800, FUN_00469860
     GalaxyMap* mapAt(int gx, int gy, int& lx, int& ly, int& w, int& h);
 
     Assets* assets_ = nullptr;

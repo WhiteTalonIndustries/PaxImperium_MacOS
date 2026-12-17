@@ -56,6 +56,22 @@ struct Colony {
     }
 };
 
+// An officer of the empire (FUN_00469030, the empire's +0x708 list). Roles 0–3 are the four
+// specialists, rated in their own field only; role 5 is a system governor (+0x2c the star), rated in
+// all four. The fields are Domestic, Research, Espionage, Fleet in the order 2, 0, 1, 3 of `rating`
+// (as the governor panel shows them, FUN_0049c0f0).
+struct Officer {
+    int role = 0;                 // +0x34
+    int star = -1;                // +0x2c
+    int image = 0;                // +0x38: Advisors.img (species portrait + 1)·1000 + rand(10)
+    std::array<double, 4> rating{};  // +0x08
+    bool negative = false;        // +0x40: ratings count against (×−1)
+    double value(int k) const {   // FUN_00469580
+        const double v = role != 5 && k != role ? 0.0 : rating[size_t(k)];
+        return negative ? -v : v;
+    }
+};
+
 struct Empire {
     int index = 0;                // +0x4a4
     bool human = false;           // class 0x1bbf (human) or 0x1bbe (computer)
@@ -65,8 +81,13 @@ struct Empire {
     int fleetStyle = 0;           // Combat.img fleet·1000 + …
     int homeStar = -1, homePlanet = -1;
     int sectorLayout = 1;         // +0x52c: Sector Display 1 = system view large, galaxy small; 0 = swapped
-    int systemRecordRoll = 0;     // FUN_00469030: rand(10) added to (empire +0x74c + 1)·1000, meaning TBD
     std::vector<Fleet> fleets;
+    std::vector<Officer> officers;  // in creation order (the original list is newest first)
+    const Officer* governor(int star) const {  // FUN_0046df50(5, star)
+        for (const Officer& o : officers)
+            if (o.role == 5 && o.star == star) return &o;
+        return nullptr;
+    }
 };
 
 // FUN_00472500: how many of the planet's atmosphere and temperature suit the species (0..2).

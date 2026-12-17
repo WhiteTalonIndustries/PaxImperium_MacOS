@@ -13,6 +13,7 @@ class Strings {
 public:
     bool load(const std::string& path);
     const std::string& get(uint32_t listId, uint32_t index) const;
+    size_t count(uint32_t listId) const { auto it = lists_.find(listId); return it == lists_.end() ? 0 : it->second.size(); }
 
 private:
     std::map<uint32_t, std::vector<std::string>> lists_;

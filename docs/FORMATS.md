@@ -388,6 +388,23 @@ first frame on leaving); entering / leaving sends 3001 / 3002, which put the ico
   INTERDICT, and 13225 COLONIZE PLANET if it has ships. MOVE / ATTACK / COLONIZE set the map cursor mode (+0xb0
   = 1 / 2 / 3, `FUN_00454d90`).
 
+### Governor panel 13800 (GOVERNOR, message 13103)
+GOVERNOR toggles: with 13800 showing it restores the selection's panels (`FUN_0049bde0`); otherwise, unless empire
++0x4f0 is set, `FUN_0049b5c0(0x35e8)` shows 13800, 13600 and 13105 and hides 13104 and the icon groups. A class 8200
+group's leading u32 (+0x48) is a Main.img picture drawn behind its children: 39500 for 13800 (171×425), 13001 (the
+empty icon cells) for the icon groups. `FUN_0049c0f0` fills it: 13802 (class 19800, `FUN_00469860`) shows the
+player's officer of type 5 for the star (`FUN_00469840(5, star, 0)` → `FUN_0046df50`: the empire's +0x708 list,
+role +0x34, star +0x2c) as Advisors.img image + (variant+1)·50, centred (every officer has pictures +50 and +100);
+13803–13806 its ratings 2, 0, 1, 3 (`FUN_00469580`, ×100 truncated, + STR# 109/2 "% ") beside Domestic / Research /
+Espionage / Fleet (STR# 39000/0–3); 13811 "Governor of " + star + " sector" (STR# 83/5, 83/6). 13801 FIRE (0x35e9)
+dismisses the governor — not ported yet.
+
+Officers (`FUN_00469030(role, star, empire)`): image (species portrait + 1)·1000 + rand(10); a governor (role 5) is
+rated 0.02 in all four (0.04 for Politician species, cultural trait 2), a specialist (roles 0–3) (rand(5) + 6)·0.01
+in its own field (+8 for Politicians). Each empire object starts with specialists 0–3 (`FUN_0046e670`, before the
+universe reseed; an AI's starting ship designs, FUN_00406xxx, roll in between, so only the player and the first AI
+are reproduced exactly) and a governor of its home system (`FUN_0046f6f0`).
+
 ### Info panel 13104 (class 19650, `FUN_0049ce70`; draw `FUN_0049cfb0`, click `FUN_0049d090`, idle `FUN_0049cef0`)
 Redrawn every 100 ms; frame +0x58 runs 0..31 for a planet, 0..19 for a star. Main.img 13012 is drawn last at the
 bottom-left (anchor 11). Colours by the owner's relation to the player: own 0x16, 200 (unmet) 0xff, <1 0x12, <4 0x10,

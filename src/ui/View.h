@@ -97,6 +97,7 @@ struct Pane {
     bool visible = true, enabled = true;
     std::vector<uint8_t> data;       // class-specific bytes after the 32-byte common header
     std::vector<Pane> children;      // containers (8200)
+    uint32_t groupPicture = 0;       // 8200 +0x48: Main.img drawn behind the children (39500, 13001, …)
 
     std::optional<ButtonDef> button;
     std::optional<IconDef> icon;     // with button, for class 8039

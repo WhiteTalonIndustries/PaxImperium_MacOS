@@ -44,6 +44,7 @@ struct Options {
     int paletteId = 1005;
     int menuVariant = -1;  // -1 random like the original
     int view = -1;         // --view ID: open a layout directly (with --vpal)
+    int stringsDump = -1;  // --strings LIST: print a STR# list and exit
     int viewDump = -1;     // --view-dump ID: print the pane tree and exit
     std::vector<int> newGame;  // --newgame SEED STARS OPPONENTS DIFFICULTY SPECIES: print the new game and exit
     int viewPalette = 0;
@@ -52,7 +53,8 @@ struct Options {
     bool speciesDump = false;
     int galaxySeed = -1, galaxyStars = 20, previewSeed = -1;
     int simMs = 0;         // --sim-ms N: advance animations N ms before a --shot
-    int mouseX = -1, mouseY = -1;  // --mouse X Y: with --newgame … --shot, the mouse position (640×480)
+    int mouseX = -1, mouseY = -1;
+    int clickX = -1, clickY = -1;  // --click X Y: with --newgame … --shot, a click at the start (640×480)  // --mouse X Y: with --newgame … --shot, the mouse position (640×480)
     std::string select;    // --select star|fleet: with --newgame … --shot, select the home star or first fleet
     int gameScreen = 11;   // --screen N: with --newgame … --shot, the screen to render (11 bridge, 12 sector)
     bool custom = false;   // --custom: species screen starts in custom mode (tests)
@@ -75,6 +77,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--pal") o.paletteId = std::atoi(next().c_str());
         else if (a == "--menu") o.menuVariant = std::atoi(next().c_str());
         else if (a == "--view") o.view = std::atoi(next().c_str());
+        else if (a == "--strings") o.stringsDump = std::atoi(next().c_str());
         else if (a == "--view-dump") o.viewDump = std::atoi(next().c_str());
         else if (a == "--newgame") for (int k = 0; k < 5; ++k) o.newGame.push_back(std::atoi(next().c_str()));
         else if (a == "--vpal") o.viewPalette = std::atoi(next().c_str());
@@ -87,6 +90,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--preview-dump") o.previewSeed = std::atoi(next().c_str());
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
         else if (a == "--select") o.select = next();
+        else if (a == "--click") { o.clickX = std::atoi(next().c_str()); o.clickY = std::atoi(next().c_str()); }
         else if (a == "--mouse") { o.mouseX = std::atoi(next().c_str()); o.mouseY = std::atoi(next().c_str()); }
         else if (a == "--screen") o.gameScreen = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
@@ -151,6 +155,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (opt.stringsDump >= 0) {
+        const uint32_t list = uint32_t(opt.stringsDump);
+        for (size_t i = 0; i < assets.strings().count(list); ++i)
+            std::printf("%u/%zu \"%s\"\n", list, i, assets.strings().get(list, uint32_t(i)).c_str());
+        return 0;
+    }
+
     if (opt.viewDump >= 0) {
         std::string verr;
         auto v = LoadView(assets.viewData(), uint32_t(opt.viewDump), &verr);
@@ -181,6 +192,9 @@ int main(int argc, char** argv) {
                         e.homeStar, p.slot, p.temperature, p.atmosphere, p.value208, p.image, e.name.c_str(), e.species.name.c_str());
             for (const Fleet& f : e.fleets)
                 std::printf("    fleet ships %zu angle %.1f speed %+.4f\n", f.ships.size(), f.angle, f.angularSpeed);
+            for (auto o = e.officers.rbegin(); o != e.officers.rend(); ++o)
+                std::printf("    officer role %d star %d img %d r %g %g %g %g\n", o->role, o->star, o->image, o->rating[0], o->rating[1],
+                            o->rating[2], o->rating[3]);
         }
         std::printf("rng universe %u state at homes %u, calls after universe %u final state %u\n", g.rngCallsUniverse, g.rngStateAfterUniverse, g.rngCallsAfterUniverse, rng.state());
         if (rng.trace) { for (uint32_t n : trace) std::printf("%u ", n); std::printf("\n"); }
@@ -358,6 +372,10 @@ int main(int argc, char** argv) {
         for (int t = 0; t <= opt.simMs; t += 16) {
             if (inBridge) bridge.update(uint64_t(t));
             if (inSector) sector.update(uint64_t(t));
+            if (opt.clickX >= 0 && t == 0 && inSector) {
+                sector.mouseDown(opt.clickX, opt.clickY, 1);
+                sector.mouseUp(opt.clickX, opt.clickY);
+            }
             if (opt.mouseX >= 0 && t == 0) {
                 if (inBridge) bridge.mouseMove(opt.mouseX, opt.mouseY);
                 if (inSector) sector.mouseMove(opt.mouseX, opt.mouseY);

@@ -113,6 +113,7 @@ bool ReadPane(Reader& r, Pane& p) {
     if (p.cls == 8200) {  // container: u32, u16 count, children (FUN_0044a540)
         if (!r.need(6)) return false;
         p.data.assign(r.d + r.o, r.d + r.o + 4);
+        p.groupPicture = uint32_t(rd32(r.d + r.o));
         const int count = rd16(r.d + r.o + 4);
         r.o += 6;
         p.children.resize(count);

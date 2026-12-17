@@ -167,6 +167,8 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
     for (auto& p : panes) {
         if (!p.visible) continue;
         const int x = ox + p.rect.x, y = oy + p.rect.y;
+        if (p.groupPicture)
+            if (auto* img = assets_->image("Main", p.groupPicture)) s.blit(*img, x, y);
         if (p.sprite && p.sprite->frames) {
             // A sprite resting on frame 0 that has never moved is not drawn: frame 0 is a snapshot of
             // the background (mean colour difference ~7/765), and drawing it would cover neighbours.

@@ -9,9 +9,10 @@ namespace pax {
 namespace {
 constexpr uint32_t kLargeMap = 13100, kSmallMap = 13101, kSwapViews = 13102, kInfo = 13104, kIconName = 13105;
 constexpr uint32_t kPlanetIcons = 13200, kFleetIcons = 13220, kBuildIcons = 13230, kStructureIcons = 13240;
-constexpr uint32_t kStarIcons = 13600, kGroup13700 = 13700, kPlanetEdit = 13800, kFleetList = 13900,
+constexpr uint32_t kStarIcons = 13600, kGroup13700 = 13700, kGovernorPanel = 13800, kFleetList = 13900,
                    kFleetShips = 13901, kShipList = 13920;
-constexpr int kModeStructures = 0x3395, kModeBuild = 0x3397;  // also 0x3660 ship list, 0x35e8 planet edit (TBD)
+constexpr uint32_t kGovernorButton = 13103, kFire = 13801, kPortrait = 13802, kGovernorText = 13811;
+constexpr int kModeStructures = 0x3395, kModeBuild = 0x3397, kModeGovernor = 0x35e8;  // also 0x3660 ship list (TBD)
 // The structure types behind the 13231–13236 (BUILD) and 13241–13246 icons (FUN_0049b270 / FUN_0049b3a0).
 constexpr int kIconStructure[6] = {9, 7, 8, 10, 6, 5};
 
@@ -53,6 +54,7 @@ bool SectorScreen::init(Assets& assets, Sound* sound, Game& game) {
     info_.init(assets, game);
     applyLayout();
     select();
+    view_.setCustomDraw(kPortrait, [this](Screen& s, const Pane& p, int x, int y) { drawGovernor(s, x, y, p.rect.w, p.rect.h); });
     view_.setCustomDraw(kInfo, [this](Screen& s, const Pane& p, int x, int y) { info_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     view_.setCustomDraw(kLargeMap, [this](Screen& s, const Pane& p, int x, int y) { large_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     view_.setCustomDraw(kSmallMap, [this](Screen& s, const Pane& p, int x, int y) { small_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
@@ -86,11 +88,16 @@ void SectorScreen::showPanels(int mode) {
     const Colony* c = shown_.kind == Selection::Kind::Planet ? g.colonyAt(g.selectedStar, shown_.index) : nullptr;
     auto show = [&](uint32_t id, bool v) { view_.setVisible(id, v); };
     for (uint32_t id : {kShipList, kFleetList, kFleetShips, kPlanetIcons, kFleetIcons, kBuildIcons, kStructureIcons,
-                        kStarIcons, kGroup13700, kPlanetEdit})
+                        kStarIcons, kGroup13700, kGovernorPanel})
         show(id, false);
     show(kIconName, true);
-    show(kInfo, true);
+    show(kInfo, mode != kModeGovernor);
     switch (mode) {
+    case kModeGovernor:
+        show(kStarIcons, true);
+        show(kGovernorPanel, true);
+        fillGovernor();
+        break;
     case 0:
         show(kStarIcons, true);
         break;
@@ -157,8 +164,45 @@ void SectorScreen::showName(uint32_t pane) {
     else view_.setLabelText(kIconName, assets_->strings().get(13100, uint32_t(k)));
 }
 
+// FUN_0049c0f0: the player's governor of the selected star (pane 13802 is given officer type 5 and
+// the star), its four ratings as percentages, and "Governor of <star> sector".
+void SectorScreen::fillGovernor() {
+    const Game& g = *game_;
+    const Officer* gov = g.selectedStar >= 0 ? g.playerEmpire().governor(g.selectedStar) : nullptr;
+    const Strings& str = assets_->strings();
+    // Domestic, Research, Espionage, Fleet rows show ratings 2, 0, 1, 3.
+    const int field[4] = {2, 0, 1, 3};
+    for (int row = 0; row < 4; ++row) {
+        const uint32_t id = 13803 + uint32_t(row);
+        if (!gov) { view_.setLabelText(id, ""); continue; }
+        view_.setLabelText(id, std::to_string(int(gov->value(field[row]) * 100.0)) + str.get(109, 2));
+    }
+    const std::string star = g.selectedStar >= 0 ? g.universe.stars[size_t(g.selectedStar)].name : "";
+    view_.setLabelText(kGovernorText, str.get(83, 5) + star + str.get(83, 6));
+}
+
+// FUN_00469860: the officer's portrait, Advisors.img image + (variant + 1)·50 centred, where the variant
+// is the third argument of FUN_00469840 (0 here; each officer has the two pictures +50 and +100). The
+// pane's 50 ms counter (FUN_004697a0, 0..39) only makes it redraw. A specialist (not shown here) also
+// gets its rating at the top right.
+void SectorScreen::drawGovernor(Screen& s, int x, int y, int w, int h) {
+    const Game& g = *game_;
+    const Officer* gov = g.selectedStar >= 0 ? g.playerEmpire().governor(g.selectedStar) : nullptr;
+    if (!gov) return;
+    if (const IndexedImage* img = assets_->image("Advisors", uint32_t(gov->image + 50)))
+        s.blitClipped(*img, x + (w - img->width) / 2, y + (h - img->height) / 2, x, y, w, h);
+}
+
 int SectorScreen::command(uint32_t id) {
     switch (id) {
+    case kGovernorButton: {
+        // Toggles: with 13800 up it restores the selection's panels (FUN_0049bde0), otherwise it shows
+        // the governor panel unless the empire's +0x4f0 forbids it (always 0 so far).
+        const Pane* panel = FindPane(view_.view().panes, kGovernorPanel);
+        if (panel && panel->visible) select();
+        else showPanels(kModeGovernor);
+        return 0;
+    }
     case 13201: return 14;  // EXAMINE PLANET: the planet's surface (FUN_0045e720(14))
     case 13221:             // EXAMINE FLEET: the fleet display, maps back to select mode
         cursorMode_ = 0;
@@ -171,6 +215,10 @@ int SectorScreen::command(uint32_t id) {
     case 13223: cursorMode_ = 2; return 0;  // ATTACK WITH FLEET
     case 13225: cursorMode_ = 3; return 0;  // COLONIZE PLANET
     default: break;
+    }
+    if (id == kFire) {  // FUN_0049ac60 0x35e9: dismisses the governor (a game command) — not ported yet
+        std::fprintf(stderr, "sector command %u (FIRE) is not ported yet\n", id);
+        return 0;
     }
     // Not ported yet: 13202 colonise (FUN_0049b440, an order to a fleet at the star), 13203 BUILD A SHIP
     // (0x3660: the list 13920, FUN_0049be90), 13204 ABANDON PLANET / 13241–13246 scrap (dialog 26 via

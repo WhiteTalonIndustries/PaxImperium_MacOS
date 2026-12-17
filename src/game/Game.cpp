@@ -70,6 +70,18 @@ void MakeHomeworld(Planet& p, const Empire& e, int difficulty) {
 }
 
 // FUN_00499fc0 for a fleet orbiting its planet at radius 30.
+// FUN_00469030. Politician species (cultural trait 2, FUN_00472d20) get better officers.
+Officer MakeOfficer(const Empire& e, int role, int star, Rng& rng) {
+    Officer o;
+    o.role = role;
+    o.star = star;
+    o.image = (e.species.portrait + 1) * 1000 + int(rng.next(10));
+    const bool politician = e.species.cultural[SpeciesDesign::Politician];
+    if (role == 5) o.rating.fill(politician ? 0.04 : 0.02);
+    else o.rating[size_t(role)] = double(int(rng.next(5)) + (politician ? 8 : 6)) * 0.01;
+    return o;
+}
+
 Fleet MakeFleet(int star, int planet, Rng& rng) {
     Fleet f;
     f.star = star;
@@ -214,6 +226,11 @@ Game Game::New(const NewGameSettings& settings, const std::vector<SpeciesDesign>
         g.empires.push_back(std::move(e));
     }
     for (size_t i = 0; i < g.empires.size(); ++i) g.empires[i].index = int(i);
+    // FUN_0046e670: each empire object starts with one specialist per role 0–3 (FUN_00469030). These
+    // rolls come before the universe generator reseeds, so they do not shift anything after.
+    for (Empire& e : g.empires)
+        for (int role = 0; role < 4; ++role)
+            e.officers.push_back(MakeOfficer(e, role, -1, rng));
 
     // FUN_00497e00 (reseeds).
     const uint32_t callsPre = rng.calls();
@@ -246,8 +263,8 @@ Game Game::New(const NewGameSettings& settings, const std::vector<SpeciesDesign>
             rng.next(100);
             rng.next(100);
         }
-        // FUN_0046f6f0 → FUN_00469030: a per-system record of type 5.
-        e.systemRecordRoll = int(rng.next(10));
+        // FUN_0046f6f0: the home system's governor.
+        e.officers.push_back(MakeOfficer(e, 5, s, rng));
         g.checkContacts(e.index, s);  // FUN_00479810 (the colony counts as present from here)
         if (e.human) {
             // Easier games give the player more scouts: difficulty 5 → 0, 4–3 → 1, 2–1 → 2,

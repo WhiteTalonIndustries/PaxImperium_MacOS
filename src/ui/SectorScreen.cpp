@@ -5,7 +5,7 @@
 namespace pax {
 
 namespace {
-constexpr uint32_t kLargeMap = 13100, kSmallMap = 13101, kSwapViews = 13102;
+constexpr uint32_t kLargeMap = 13100, kSmallMap = 13101, kSwapViews = 13102, kInfo = 13104;
 }  // namespace
 
 bool SectorScreen::init(Assets& assets, Sound* sound, Game& game) {
@@ -15,7 +15,10 @@ bool SectorScreen::init(Assets& assets, Sound* sound, Game& game) {
     view_.setSound(sound);
     large_.init(assets, game, /*bridge=*/false, /*large=*/true);  // FUN_0049ab70 sets 13100's +0xa8
     small_.init(assets, game, /*bridge=*/false, /*large=*/false);
+    info_.init(assets, game);
     applyLayout();
+    view_.setVisible(kInfo, true);
+    view_.setCustomDraw(kInfo, [this](Screen& s, const Pane& p, int x, int y) { info_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     view_.setCustomDraw(kLargeMap, [this](Screen& s, const Pane& p, int x, int y) { large_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     view_.setCustomDraw(kSmallMap, [this](Screen& s, const Pane& p, int x, int y) { small_.draw(s, x, y, p.rect.w, p.rect.h, now_); });
     return true;
@@ -56,6 +59,10 @@ void SectorScreen::mouseDown(int gx, int gy, int clicks) {
         // A double-click on a star asks for screen 12 (FUN_004555d0 state 5): here that only selects it.
         if (clicks >= 2) m->doubleClick(lx, ly, w, h);
         else m->click(lx, ly, w, h);
+        return;
+    }
+    if (const Pane* p = FindPane(view_.view().panes, kInfo); p && p->rect.contains(gx, gy)) {
+        info_.click(gx - p->rect.x, gy - p->rect.y);
         return;
     }
     view_.mouseDown(gx, gy);

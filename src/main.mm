@@ -52,6 +52,7 @@ struct Options {
     bool speciesDump = false;
     int galaxySeed = -1, galaxyStars = 20, previewSeed = -1;
     int simMs = 0;         // --sim-ms N: advance animations N ms before a --shot
+    std::string select;    // --select star|fleet: with --newgame … --shot, select the home star or first fleet
     int gameScreen = 11;   // --screen N: with --newgame … --shot, the screen to render (11 bridge, 12 sector)
     bool custom = false;   // --custom: species screen starts in custom mode (tests)
     int tube = -1;         // --tube N: hover species tube N at sim time 2000 ms
@@ -84,6 +85,7 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--galaxy") { o.galaxySeed = std::atoi(next().c_str()); o.galaxyStars = std::atoi(next().c_str()); }
         else if (a == "--preview-dump") o.previewSeed = std::atoi(next().c_str());
         else if (a == "--sim-ms") o.simMs = std::atoi(next().c_str());
+        else if (a == "--select") o.select = next();
         else if (a == "--screen") o.gameScreen = std::atoi(next().c_str());
         else if (a == "--tube") o.tube = std::atoi(next().c_str());
         else if (a == "--custom") o.custom = true;
@@ -348,6 +350,8 @@ int main(int argc, char** argv) {
         newGame.difficulty = opt.newGame[3];
         newGame.design = assets.species()[size_t(opt.newGame[4])];
         game = Game::New(newGame, assets.species(), assets.strings(), GameRng());
+        if (opt.select == "star") game.selected = {Selection::Kind::Star, game.selectedStar};
+        else if (opt.select == "fleet") game.selected = {Selection::Kind::Fleet, 0, game.player};
         openGameScreen(opt.gameScreen);
         for (int t = 0; t <= opt.simMs; t += 16) {
             if (inBridge) bridge.update(uint64_t(t));

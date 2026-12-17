@@ -368,6 +368,28 @@ the view and nothing shows it. 13103 GOVERNOR. Left panels by the selection type
 `FUN_0049b5c0`): 13800 planet (13803–13806 values for STR# 39000 rows), 13920 lists, 13104; command icon groups
 13200 / 13220 / 13230 / 13240 (STR# 13000: Main Control, Zoom In/Out, BUILD, DELETE, …) — not ported yet.
 
+### Info panel 13104 (class 19650, `FUN_0049ce70`; draw `FUN_0049cfb0`, click `FUN_0049d090`, idle `FUN_0049cef0`)
+Redrawn every 100 ms; frame +0x58 runs 0..31 for a planet, 0..19 for a star. Main.img 13012 is drawn last at the
+bottom-left (anchor 11). Colours by the owner's relation to the player: own 0x16, 200 (unmet) 0xff, <1 0x12, <4 0x10,
+else 0x16. Coordinates are relative to the pane (L, T, B).
+- **Star** (`FUN_0049d860`): unexplored → STR# 83/7 pft10 centred at T+30. Otherwise one 66-px row per planet, pft9:
+  Planets.img image+20+frame centred (L+22, T+24); owner flag Empire.img 1000+flag centred (L+46, T+18) when colonised
+  and observed; name (L+36, T+38); "pop/max" (own) or "--/" + capacity (`FUN_0046dea0` for the player's species)
+  right at L+128; Main.img 17001+habitability (17017 gas giant) centred (L+138, T+34); richness STR# 14001
+  [trunc(wealth−1)] right at (L+146, T+18). Gas giants get no figures. A click on a row selects that planet (not gas giants).
+- **Planet** (`FUN_0049d2a0` + `FUN_0049e390`): surface Universe.img 22120+atmosphere at (L, B) anchor 11; for an
+  observed colony the structures (Universe.img, anchor 11, count in pft10, a 30×3 health bar Combat.img 20002/20003):
+  Battle Station f+(n+119)·100, Fighter Base f+(n+169)·100, Missile Base f+(n+129)·100, Minefield ten × f+(n+149)·100
+  on a diagonal, Shipyard f+16000, Fleet Academy f+14000. Then name pft11 (L+22, T+15), habitability icon, STR# 14000
+  rows (Wealth, Population, Income, Espionage, Research, Construction, Strength) with figures right-aligned at L+148,
+  "--" for colonies not the player's; population bar (L+6..L+114, T+57..62). Income is `$` + output·10 − expenses.
+  Not ported yet: the city lights (improvements), Strength (`FUN_00468bc0`, needs component designs), the build line at T+164.
+- **Fleet** (`FUN_0049de80`): name pft10 (L+6, T+15), Main.img 13010 + "nX", Speed / OP Level / Strength (STR# 20000
+  6–8), Jump Range / Ships (STR# 21000 9, 12). Name and figures need ship designs — not ported yet.
+
+The home colony (planet +0x210) starts with maximum population 40 = population, growth 0, outputs 0, allocations
+50/50/50/50 and 1, and two structures: Fighter Base (design 15, 1500 hp) then Shipyard (design 10, 500 hp).
+
 ## Sounds
 - `FUN_00485940(id, loop)` plays a sound by numeric ID through Miles. IDs below 33000 use the effects volume
   (`DAT_004d27a4`); 33000 and up are voices (`DAT_004d27a0`).

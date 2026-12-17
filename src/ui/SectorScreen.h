@@ -8,7 +8,8 @@
 //   13102  SWAP VIEWS (message 13102, FUN_0049b540: swaps the two panes' modes, stored in the empire's
 //          +0x52c). The button is hidden and nothing shows it, so the layout above is what players see.
 //   13103  GOVERNOR (TBD)
-//   13104, 13800, 13900/13901, 13920  the left-hand panels for the selected star / planet / fleet (TBD)
+//   13104  the selected star / planet / fleet (class 19650, ui/SectorInfoPanel)
+//   13800, 13900/13901, 13920  the left-hand panels for the selected star / planet / fleet (TBD)
 //   13200 / 13220 / 13230 / 13240  command icon groups below the minimap (TBD)
 //
 // Keys as on the bridge: F1 bridge, F3–F8 the other stations, Esc Game Options.
@@ -19,6 +20,7 @@
 #include "game/Game.h"
 #include "gfx/Screen.h"
 #include "ui/GalaxyMap.h"
+#include "ui/SectorInfoPanel.h"
 #include "ui/ViewScreen.h"
 
 namespace pax {
@@ -45,6 +47,7 @@ private:
     Game* game_ = nullptr;
     ViewScreen view_;
     GalaxyMap large_, small_;  // panes 13100 and 13101
+    SectorInfoPanel info_;     // pane 13104
     uint64_t now_ = 0;
 };
 

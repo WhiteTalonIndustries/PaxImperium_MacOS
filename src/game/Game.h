@@ -9,6 +9,7 @@
 // Not ported yet: the AI's starting ship designs and the attitudes in step 2. They draw from the
 // generator before the universe reseeds it, so nothing below depends on them.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,34 @@ struct Fleet {
     double angularSpeed = 0;      // 50 / radius, negative = retrograde
 };
 
+// A colony's orbital structure (the colony's +0x198 list, class 0x4bd868). Its design's +0x24 is the
+// type: 5 Shipyard, 6 Fleet Academy, 7 Fighter Base, 8 Missile Base, 9 Battle Station, 10 Minefield
+// (STR# 101 index type − 5).
+struct Structure {
+    int type = 0;
+    int design = 0;               // design record id (FUN_00491b00)
+    int count = 1;                // +0x84
+    double hp = 0, hpMax = 0;     // +0x38 / +0x40
+};
+
+// A colony (planet +0x210). Only what the Sector Display shows so far; the economy is not ported.
+struct Colony {
+    int empire = -1, star = -1, planet = -1;
+    int maxPopulation = 0;        // +4
+    double growth = 0;            // +8, shown ×10
+    // +0x10: 0 income, 1 research, 2 espionage, 3 construction (shown ×10), 4 population.
+    std::array<double, 5> output{};
+    // +0x60: spending allocations 0..3; [4] adds to the maximum population (FUN_004682b0(4)).
+    std::array<double, 5> allocation{50, 50, 50, 50, 1};
+    std::vector<Structure> structures;  // list order (new ones go to the front)
+    double population() const { return output[4]; }
+    const Structure* structure(int type) const {  // FUN_00467250 / 280 / 2b0 / 2e0 / 310 / 340
+        for (const Structure& st : structures)
+            if (st.type == type) return &st;
+        return nullptr;
+    }
+};
+
 struct Empire {
     int index = 0;                // +0x4a4
     bool human = false;           // class 0x1bbf (human) or 0x1bbe (computer)
@@ -39,6 +68,11 @@ struct Empire {
     int systemRecordRoll = 0;     // FUN_00469030: rand(10) added to (empire +0x74c + 1)·1000, meaning TBD
     std::vector<Fleet> fleets;
 };
+
+// FUN_00472500: how many of the planet's atmosphere and temperature suit the species (0..2).
+int Habitability(const SpeciesDesign& species, const Planet& planet);
+// FUN_0046dea0: maximum population of the planet for the empire's species (colony may be null).
+int MaxPopulation(const SpeciesDesign& species, const Planet& planet, const Colony* colony);
 
 // The selected object (universe +0x9c58): a map object of the selected star (FUN_00499300).
 struct Selection {
@@ -62,6 +96,7 @@ struct Game {
     int selectedStar = -1;        // universe +0x9c54
     Selection selected;           // universe +0x9c58, an object of the selected star
     std::vector<std::vector<StarKnowledge>> knowledge;  // [star][empire]
+    std::vector<Colony> colonies;
     // Diplomatic relation of empire a towards b (FUN_00430f80): 200 = never met, 1 = contact made.
     std::vector<std::vector<int>> relation;
     // First contacts made by the local player (each shows a message and First Contact.smk, FUN_004704f0).
@@ -80,8 +115,9 @@ struct Game {
     const Empire& playerEmpire() const { return empires[size_t(player)]; }
     // FUN_00440a30: "%i" year, '.', yearPart / 10.
     std::string dateString() const { return std::to_string(year) + "." + std::to_string(yearPart / 10); }
-    // Owner of a planet (FUN_0046a690), -1 if none. Only home worlds are colonised so far.
+    // Owner of a planet (FUN_0046a690), -1 if none.
     int planetOwner(int star, int planet) const;
+    const Colony* colonyAt(int star, int planet) const;
     // Relation of empire a towards b (FUN_00430f80).
     int relationOf(int a, int b) const { return relation[size_t(a)][size_t(b)]; }
     // Does the empire have a colony or a fleet at the star (FUN_00479540, simplified)?

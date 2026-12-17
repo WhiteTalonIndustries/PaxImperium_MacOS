@@ -105,10 +105,33 @@ int Game::jumps(int a, int b) const {
     return 100;  // unreachable: the original's path buffer holds 100 entries
 }
 
+const Colony* Game::colonyAt(int star, int planet) const {
+    for (const Colony& c : colonies)
+        if (c.star == star && c.planet == planet) return &c;
+    return nullptr;
+}
+
 int Game::planetOwner(int star, int planet) const {
-    for (const Empire& e : empires)
-        if (e.homeStar == star && e.homePlanet == planet) return e.index;
-    return -1;
+    const Colony* c = colonyAt(star, planet);
+    return c ? c->empire : -1;
+}
+
+int Habitability(const SpeciesDesign& sp, const Planet& p) {
+    using S = SpeciesDesign;
+    // FUN_00472440: Anaerobic breathes anything; otherwise the planet's atmosphere (0..3) must be one of
+    // the species'. FUN_004724c0: Subterranean ignores temperature; otherwise |t − T| ≤ tolerance.
+    const bool air = sp.physical[S::Anaerobic] ||
+                     (p.atmosphere >= 0 && p.atmosphere < S::kAtmospheres && sp.atmosphere[size_t(p.atmosphere)]);
+    const bool heat = sp.physical[S::Subterranean] ||
+                      (p.temperature >= sp.temperature - sp.tolerance && p.temperature <= sp.temperature + sp.tolerance);
+    return int(air) + int(heat);
+}
+
+int MaxPopulation(const SpeciesDesign& sp, const Planet& p, const Colony* c) {
+    const int h = Habitability(sp, p) + 1;
+    int n = (p.field204 + h * 2) * p.planetClass + p.moons * h;
+    if (c) n += int(c->allocation[4]);
+    return n;
 }
 
 Point Game::fleetPosition(const Fleet& f) const {
@@ -242,6 +265,20 @@ Game Game::New(const NewGameSettings& settings, const std::vector<SpeciesDesign>
                 f.ships.push_back(2);
                 e.fleets.push_back(std::move(f));
             }
+        }
+        // The home colony (FUN_0046f6f0, FUN_0046f4f0): a Shipyard, then a Fighter Base (each the best
+        // design of its type the empire has, FUN_00473f90 — at the start designs 10 and 15), every
+        // improvement it can buy (FUN_00468af0; not ported), and a full population.
+        {
+            Colony c;
+            c.empire = e.index;
+            c.star = s;
+            c.planet = best;
+            c.structures.insert(c.structures.begin(), Structure{5, 10, 1, 500, 500});
+            c.structures.insert(c.structures.begin(), Structure{7, 15, 1, 1500, 1500});
+            c.maxPopulation = MaxPopulation(e.species, star.planets[size_t(best)], &c);
+            c.output[4] = c.maxPopulation;  // FUN_004681a0(4, +4)
+            g.colonies.push_back(std::move(c));
         }
         if (e.index == g.player) g.selected = {Selection::Kind::Planet, best};         // FUN_00499300
     }

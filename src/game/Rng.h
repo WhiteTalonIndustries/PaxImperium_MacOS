@@ -2,6 +2,7 @@
 // Galaxies are generated from a seed, so this must match the original bit for bit.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace pax {
 
@@ -12,10 +13,12 @@ public:
     // FUN_00472f30(n): ((state = state * 1103515245 + 12345) >> 16 & 0x7fff) % n
     uint32_t next(uint32_t n) {
         ++calls_;
+        if (trace) trace->push_back(n);
         state_ = state_ * 0x41c64e6du + 0x3039u;
         return ((state_ >> 16) & 0x7fff) % n;
     }
     uint32_t calls() const { return calls_; }
+    std::vector<uint32_t>* trace = nullptr;  // records n of every call (verification tools)
 
 private:
     uint32_t state_ = 0;

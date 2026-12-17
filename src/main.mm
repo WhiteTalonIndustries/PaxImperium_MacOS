@@ -1,7 +1,7 @@
 // Pax Imperia: Eminent Domain — native macOS port (work in progress).
 //
 // Flow, as in the original (FUN_0045da60): Mix_LOGOS → Pax2 intro → main menu (screen 1).
-// F1 toggles the developer asset browser.
+// F12 toggles the developer asset browser.
 #include <SDL3/SDL.h>
 
 #include <cmath>
@@ -22,9 +22,10 @@
 #include "ui/SpeciesScreen.h"
 #include "ui/GameSetupScreen.h"
 #include "ui/DesignerScreen.h"
-#include "ui/GalaxyOverview.h"
+#include "ui/BridgeScreen.h"
 #include "core/Settings.h"
 #include "game/Universe.h"
+#include "game/Game.h"
 #include "ui/ViewScreen.h"
 
 namespace fs = std::filesystem;
@@ -42,6 +43,8 @@ struct Options {
     int paletteId = 1005;
     int menuVariant = -1;  // -1 random like the original
     int view = -1;         // --view ID: open a layout directly (with --vpal)
+    int viewDump = -1;     // --view-dump ID: print the pane tree and exit
+    std::vector<int> newGame;  // --newgame SEED STARS OPPONENTS DIFFICULTY SPECIES: print the new game and exit
     int viewPalette = 0;
     bool debug = false;
     bool soundCheck = false;
@@ -68,6 +71,8 @@ Options ParseArgs(int argc, char** argv) {
         else if (a == "--pal") o.paletteId = std::atoi(next().c_str());
         else if (a == "--menu") o.menuVariant = std::atoi(next().c_str());
         else if (a == "--view") o.view = std::atoi(next().c_str());
+        else if (a == "--view-dump") o.viewDump = std::atoi(next().c_str());
+        else if (a == "--newgame") for (int k = 0; k < 5; ++k) o.newGame.push_back(std::atoi(next().c_str()));
         else if (a == "--vpal") o.viewPalette = std::atoi(next().c_str());
         else if (a == "--debug") o.debug = true;
         else if (a == "--sound-check") {
@@ -108,6 +113,20 @@ bool SaveScreenshot(SDL_Renderer* r, const std::string& path) {
     return ok;
 }
 
+void DumpPanes(const std::vector<Pane>& panes, int depth) {
+    for (const Pane& p : panes) {
+        std::printf("%*s%5d id %6u  (%3d,%3d %3dx%3d)%s%s ", depth * 2, "", p.cls, p.id, p.rect.x, p.rect.y, p.rect.w,
+                    p.rect.h, p.visible ? "" : " hidden", p.enabled ? "" : " disabled");
+        if (p.button) std::printf(" img %u str %u/%u font %u snd %u", p.button->image, p.button->strList, p.button->strIndex, p.button->font, p.button->sound);
+        else if (p.sprite) std::printf(" frames %u+%u fps %u loop %u", p.sprite->firstImage, p.sprite->frames, p.sprite->fps, p.sprite->loop);
+        else if (p.caption) std::printf(" str %u/%u font %u col %u", p.caption->strList, p.caption->strIndex, p.caption->font, p.caption->color);
+        else if (p.picture) std::printf(" img %u", p.picture->image);
+        else { for (uint8_t b : p.data) std::printf(" %02x", b); }
+        std::printf("\n");
+        DumpPanes(p.children, depth + 1);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -125,6 +144,41 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (opt.viewDump >= 0) {
+        std::string verr;
+        auto v = LoadView(assets.viewData(), uint32_t(opt.viewDump), &verr);
+        if (!v) { std::fprintf(stderr, "%s\n", verr.c_str()); return 1; }
+        std::printf("view %u \"%s\" bg %u (%d,%d %dx%d)\n", v->id, v->name.c_str(), v->background, v->rect.x, v->rect.y, v->rect.w, v->rect.h);
+        DumpPanes(v->panes, 1);
+        return 0;
+    }
+    if (!opt.newGame.empty() && opt.shot.empty()) {
+        NewGameSettings ng;
+        ng.seed = uint32_t(opt.newGame[0]);
+        ng.stars = opt.newGame[1];
+        ng.opponents = opt.newGame[2];
+        ng.difficulty = opt.newGame[3];
+        ng.design = assets.species()[size_t(opt.newGame[4])];
+        Rng& rng = GameRng();
+        std::vector<uint32_t> trace;
+        if (std::getenv("PAX_RNG_TRACE")) rng.trace = &trace;
+        const Game g = Game::New(ng, assets.species(), assets.strings(), rng);
+        int contacts = 0;
+        for (const auto& row : g.relation) for (int r : row) contacts += r == 1;
+        std::printf("selected star %d planet %d contacts %d player first contacts %zu\n", g.selectedStar, g.selectedPlanet,
+                    contacts, g.pendingFirstContacts.size());
+        for (const Empire& e : g.empires) {
+            const Planet& p = g.universe.stars[size_t(e.homeStar)].planets[size_t(e.homePlanet)];
+            std::printf("empire %d %s flag %d fleet %d temp %d tol %d home star %d slot %d pt %d atm %d val %.1f img %u  %s (%s)\n",
+                        e.index, e.human ? "human" : "ai   ", e.flag, e.fleetStyle, e.species.temperature, e.species.tolerance,
+                        e.homeStar, p.slot, p.temperature, p.atmosphere, p.value208, p.image, e.name.c_str(), e.species.name.c_str());
+            for (const Fleet& f : e.fleets)
+                std::printf("    fleet ships %zu angle %.1f speed %+.4f\n", f.ships.size(), f.angle, f.angularSpeed);
+        }
+        std::printf("rng universe %u state at homes %u, calls after universe %u final state %u\n", g.rngCallsUniverse, g.rngStateAfterUniverse, g.rngCallsAfterUniverse, rng.state());
+        if (rng.trace) { for (uint32_t n : trace) std::printf("%u ", n); std::printf("\n"); }
+        return 0;
+    }
     if (opt.previewSeed >= 0) {
         for (const auto& p : Universe::Preview(uint32_t(opt.previewSeed), GameRng())) std::printf("%d %d %d\n", p.pos.x, p.pos.y, p.type);
         return 0;
@@ -209,8 +263,9 @@ int main(int argc, char** argv) {
     GameSetupScreen setup;
     bool inSetup = false;
     DesignerScreen designer;
-    GalaxyOverview galaxy;
-    bool inGalaxy = false;
+    Game game;
+    BridgeScreen bridge;
+    bool inBridge = false;
     bool inDesigner = false;
     const std::string specDataPath = opt.dataDir + "/SpecData";
     auto openSpecies = [&] {  // screen 8; FUN_00488530 → FUN_00485620(3)
@@ -244,13 +299,34 @@ int main(int argc, char** argv) {
     auto backToMenu = [&] {
         if (inSpecies) species.leave();
         leaveSetup();
-        inSpecies = inSubScreen = inDesigner = inGalaxy = false;
+        if (inBridge) bridge.leave();
+        inSpecies = inSubScreen = inDesigner = inBridge = false;
         SDL_StopTextInput(window);
         if (opt.shot.empty()) music.playTrack(2);
     };
-    if (opt.galaxySeed >= 0 && !opt.shot.empty()) {
-        galaxy.set(assets, Universe::Generate(uint32_t(opt.galaxySeed), opt.galaxyStars, assets.strings(), GameRng()));
-        inGalaxy = true;
+    // Screen 11, the bridge (FUN_00449c80): music track 14 (FUN_0044a0a0 → FUN_00485620(0xe)).
+    auto openBridge = [&] {
+        if (!bridge.init(assets, opt.shot.empty() ? &sound : nullptr, game)) { std::fprintf(stderr, "failed to load the bridge\n"); return; }
+        inBridge = true;
+        SDL_StopTextInput(window);
+        if (opt.shot.empty()) music.playTrack(14);
+    };
+    // Screens reached from the bridge that are not ported yet.
+    auto openGameScreen = [&](int screenId) {
+        static const char* names[] = {"Sector Display", "Research", "Planetary Surface", "Ship Design",
+                                      "Domestic Policy", "Fleet Command", "Foreign Affairs", "Game Options"};
+        if (screenId >= 12 && screenId <= 19)
+            std::fprintf(stderr, "screen %d (%s) is not ported yet\n", screenId, names[screenId - 12]);
+    };
+    if (!opt.newGame.empty() && !opt.shot.empty()) {  // --newgame ... --shot: render the bridge of a new game
+        newGame.seed = uint32_t(opt.newGame[0]);
+        newGame.stars = opt.newGame[1];
+        newGame.opponents = opt.newGame[2];
+        newGame.difficulty = opt.newGame[3];
+        newGame.design = assets.species()[size_t(opt.newGame[4])];
+        game = Game::New(newGame, assets.species(), assets.strings(), GameRng());
+        openBridge();
+        for (int t = 0; t <= opt.simMs; t += 16) bridge.update(uint64_t(t));
     }
     if (opt.view == 11000) openSpecies();
     else if (opt.view == 10000) openSetup();
@@ -305,9 +381,16 @@ int main(int argc, char** argv) {
                 if (k == SDLK_Q && (e.key.mod & SDL_KMOD_GUI)) running = false;
                 else if ((k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)) || (k == SDLK_F && (e.key.mod & SDL_KMOD_GUI)))
                     SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-                else if (k == SDLK_F1) showBrowser = !showBrowser;
+                else if (k == SDLK_F12) showBrowser = !showBrowser;
                 else if (k == SDLK_D && !showBrowser) debugOverlay = !debugOverlay;
-                else if ((inSubScreen || inSpecies || inSetup || inDesigner || inGalaxy) && k == SDLK_ESCAPE) backToMenu();
+                else if (inBridge && !showBrowser) {
+                    if (const int sc = bridge.key(k)) {
+                        // Game Options (Esc, screen 19) is not ported yet: Esc returns to the main menu for now.
+                        if (sc == 19) backToMenu();
+                        else openGameScreen(sc);
+                    }
+                }
+                else if ((inSubScreen || inSpecies || inSetup || inDesigner) && k == SDLK_ESCAPE) backToMenu();
                 else if (inSetup) setup.key(k);
                 else if (inDesigner) designer.key(k);
                 else if (k == SDLK_M && showBrowser) music.playTrack(music.currentTrack() >= 14 ? 2 : music.currentTrack() + 1);
@@ -362,13 +445,22 @@ int main(int argc, char** argv) {
                             const auto a = setup.mouseUp(gx, gy);
                             if (a == GameSetupScreen::Action::Back) { leaveSetup(); openSpecies(); }  // screen 8
                             else if (a == GameSetupScreen::Action::Start) {
-                                // FUN_004423f0 → FUN_0045e5c0 → FUN_0043ebf0 → universe FUN_00497e00
-                                galaxy.set(assets, Universe::Generate(newGame.seed, newGame.stars, assets.strings(), GameRng()));
+                                // FUN_004423f0 → FUN_0045e5c0 → FUN_0043ebf0 (empires, universe, home systems) → screen 11
+                                game = Game::New(newGame, assets.species(), assets.strings(), GameRng());
                                 leaveSetup();
-                                inGalaxy = true;
+                                openBridge();
                                 std::fprintf(stderr, "START: species '%s' (%d), name '%s', stars %d, opponents %d, difficulty %d, fleet %d, flag %d\n",
                                              newGame.design.name.c_str(), newGame.species, newGame.empireName.c_str(), newGame.stars, newGame.opponents,
                                              newGame.difficulty, newGame.fleet, newGame.flag);
+                            }
+                        }
+                    } else if (inBridge) {
+                        if (e.type == SDL_EVENT_MOUSE_MOTION) bridge.mouseMove(gx, gy);
+                        else if (left && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) bridge.mouseDown(gx, gy, e.button.clicks);
+                        else if (left) {
+                            if (const int sc = bridge.mouseUp(gx, gy)) {
+                                if (sc == 19) backToMenu();  // Game Options not ported yet
+                                else openGameScreen(sc);
                             }
                         }
                     } else if (inSubScreen) {
@@ -407,21 +499,15 @@ int main(int argc, char** argv) {
             int oh = 0;
             SDL_GetCurrentRenderOutputSize(renderer, nullptr, &oh);
             DrawText(renderer, 8 * density, oh - 16 * ts,
-                     "F1 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
-        } else if (inGalaxy) {
-            galaxy.draw(screen);
-            screen.present();
-            const float ts = std::max(1.0f, std::round(density));
-            DrawText(renderer, 8 * density, 8 * density,
-                     "Galaxy seed " + std::to_string(galaxy.universe().seed) + ", " + std::to_string(galaxy.universe().stars.size()) +
-                         " stars  (temporary overview until the main game screen is ported; Esc: menu)", ts * 1.5f);
+                     "F12 menu  <-/-> image (shift x50)  up/dn archive  P palette  A auto  F filter  M music", ts);
         } else {
             ViewScreen& vs = inSpecies ? species.view() : inSetup ? setup.view() : inDesigner ? designer.view()
-                           : inSubScreen ? subScreen : menu.view();
+                           : inBridge ? bridge.view() : inSubScreen ? subScreen : menu.view();
+            if (inBridge) bridge.update(opt.shot.empty() ? SDL_GetTicks() : uint64_t(opt.simMs));
             if (inDesigner) designer.update(SDL_GetTicks());
             if (inSpecies && opt.shot.empty()) species.update(SDL_GetTicks());
             if (inSetup) setup.update(SDL_GetTicks());
-            vs.draw(screen, SDL_GetTicks());
+            vs.draw(screen, (inBridge && !opt.shot.empty()) ? uint64_t(opt.simMs) : SDL_GetTicks());
             screen.present();
             if (debugOverlay) {
                 const float ts = std::max(1.0f, std::round(density));

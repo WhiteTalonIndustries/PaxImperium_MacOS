@@ -49,6 +49,7 @@ struct Gate {
     int toStar = -1;
     double angle = 0;         // degrees, towards the destination star
     Point offset;             // 175 units from the star centre
+    int frame = 0;            // animation frame 0..44 of Universe.img 8000 (FUN_004a50f0)
 };
 
 struct Star {
@@ -71,5 +72,10 @@ struct Universe {
     struct PreviewStar { Point pos; int type; };
     static std::vector<PreviewStar> Preview(uint32_t seed, Rng& rng);
 };
+
+// FUN_0046a340: Planets.img base frame from atmosphere, class and temperature.
+uint32_t PlanetImage(const Planet& p);
+// FUN_0049a0a0: advance one orbit step and recompute the offset from the star centre.
+void StepOrbit(Planet& p);
 
 }  // namespace pax

@@ -266,6 +266,74 @@ galaxies. `re/verify_preview.py` does the same for the Game Setup preview (6 see
 - **Preview** (class 10001, `FUN_00489eb0` / `FUN_00489da0`): the same placement for 100 stars, showing the
   first N. Its initial seed is time-random < 25000; NEW UNIVERSE uses `r(10000)`.
 
+## New game: empires and home systems (verified identical to the original)
+`re/verify_newgame.py` runs the whole original `FUN_0043ebf0` in Unicorn: the game's own resource managers
+(`FUN_0043fec0` GameData, `FUN_00444ba0` HullData, `FUN_004919e0` TechData, `FUN_0048b230` StrData) load the real
+files through emulated `CreateFileA`/`ReadFile`, after the stream classes are registered (`FUN_0040d540`) and the
+tech category table is built (`FUN_004737e0`). It compares the generator state after the universe and at the end,
+every empire's flag, fleet style, species climate, home star and planet, and the number of first contacts, for 9
+setups (20–100 stars, 3–15 opponents, difficulty 1–5, all species).
+
+1. `FUN_0043efc0`, right after seeding: for each AI, `r(8)` species (GameData RACE by index), `r(16)` fleet style,
+   `r(30)` flag, `r(30)` name (STR# 46000, rerolled until unused), then the flag and fleet style are rerolled until
+   unused (the human's are taken). Empire objects: human class 0x1bbf (0xfd8 bytes), AI 0x1bbe (0x10b0).
+   The AI then designs its starting ships and attitudes are rolled (`FUN_0046d7a0`) — not ported; the universe
+   reseeds, so nothing later depends on them.
+2. Universe (`FUN_00497e00`). The gate constructor (`FUN_004a50f0`, called when `FUN_0047a270` sizes each star's
+   gate array, star by star) rolls `r(45)`: its animation frame of Universe.img 8000.
+3. `FUN_004987c0`, per empire in order:
+   - home star `FUN_00498520`: d = stars / empires (int, min 2.0); 10 rounds × 10 tries of a random free star
+     whose jump distance (`FUN_004981b0`, BFS over the lanes) to every taken star is ≥ d, relaxing
+     d = max(2, (d − 2)·0.1) after each failed try; then 10 tries with d = 2; then any free star.
+   - home planet: the first with minimal |t − T + tolerance| (T, tolerance = species climate).
+   - `FUN_004983f0`: class 3, +0x204 = 5, +0x1e8 = 2, one orbit step, atmosphere = the first the species breathes
+     (anaerobic: gas → 3, else unchanged), temperature = T, value +0x208 = 11 (AI) or 11 − 2·(difficulty − 1).
+   - `FUN_0046f4f0`: AI only, two `r(100)` (ship design options); colony + a type-5 system record (`r(10)` in its
+     id, `FUN_00469030`); contact check (`FUN_00479810`); fleets orbiting the home planet at radius 30 with
+     `r(3600)·0.1°` and `r(100) < 30` retrograde (`FUN_00499fc0`): human 2 fleets (difficulty 5/4–3/2–1 → 0/1/2
+     ships of category 2, then one category-0 ship), AI `difficulty` fleets of one category-2 ship.
+   - The player's home star and planet become the selection (universe +0x9c54 / +0x9c58).
+- **Contacts** (`FUN_00479810`): founding a colony checks every star one jump away; any other empire present there
+  with relation 200 (never met) goes to relation 1 both ways, and each is notified (+0x84; for the player
+  `FUN_004704f0`: a message and `First Contact.smk`). Happens at setup when home stars are neighbours.
+- **Star knowledge** (star +0xb8 + 4·empire, `FUN_0047a6f0`): 0 unknown, 1 seen before, 2 observed (a colony or
+  fleet there, `FUN_00479540`; allies share; psychic species always 2). Recomputed while the game runs
+  (`FUN_004795b0`).
+- **Date** (game +0x14): u32 year 2100, u8 part; shown "%i.%d" with part / 10 (`FUN_00440a30`).
+
+## The bridge — screen 11 (`FUN_00449c80`, view 22000, palette 0, cursor 0xbe)
+Music track 14, ambience 45100 looped. Listener `FUN_00449e20` (3001 = pointer entered a hotspot, 3002 = left):
+
+| Hotspot | Station | Screen | Key (app command, `FUN_0045dc70`) |
+|---|---|---|---|
+| 22008 | Sector Display (the map) | 12 | F2 (301) |
+| 22002 | Research | 13 | F3 (302) |
+| 22006 | Planetary Surface | 14 | F7 (306) |
+| 22005 | Ship Design | 15 | F8 (307) |
+| 22004 | Domestic Policy | 16 | F5 (304) |
+| 22001 | Fleet Command | 17 | F4 (303) |
+| 22003 | Foreign Affairs | 18 | F6 (305) |
+| 22007 | Game Options | 19 | Esc (308) |
+
+F1 (300) is the bridge itself. Entering a station sets its hologram's (22201–22207, class 8037) image offset
+(sprite +0x84) to +50 — the highlighted frames — and its caption (22101–22107) appears after 100 ms. 22109 is the
+date readout; 22009 (class 22002, `FUN_0044cd60`) is the event message line: the current message's text in pft10,
+colour by message type 0x7e / 0xb2 / 0xe0, clicking runs the message's action. Hidden spots 22500 / 22501 left and
+right of the screen count clicks (resetting each other, past 20 back to 12); from 12 the picture 22502 shows
+Empire.img 9988 + n (left) or 10988 + n (right).
+
+### Class 9000 — galaxy map (`FUN_004549d0`; draw `FUN_00455660`)
+Mode +0xa4: 0 galaxy (`FUN_00455af0`), 1 star system (`FUN_004556d0`). +0xb4 = bridge style, +0xa8 = large style.
+Galaxy → pane: `local = size · g / 450` (system view: 441). Drawing order: selection marker (Infra.img 1050+f, bridge
+1100+f, large 1000+f, centred on the selected star, f = 0..9 advancing each redraw); lanes of every star the player
+knows, colour 0x17 (bridge 0x1d), then the selected star's in 0x16 (bridge 0x52); stars (`FUN_004898a0`);
+hover label. Star icon (`FUN_0047a930`, Universe.img, +100 on the bridge): unknown 20000, seen 20009, observed
+20010 + t or 20020 + t if the player owns a planet there, t = the worst attitude of other owners towards the player
+(< 1 → 3, 1..3 or 200 → 2, 4..6 → 1). Fleet overlays at observed stars: 20030 own, 20031 relation 4..6,
+20032 1..3 or 200, 20033 < 1. Hover (`FUN_00455180`): nearest star within 40 units (`FUN_00499430`); after 400 ms
+its name in pft10 (large: pft14), 2 px right of the star, kept inside the pane; colour 0x16 / 0x52 if known,
+0x10 / 0xb3 if not. Click selects the star; double-click selects it and opens screen 12 (`FUN_004555d0` state 5).
+
 ## Sounds
 - `FUN_00485940(id, loop)` plays a sound by numeric ID through Miles. IDs below 33000 use the effects volume
   (`DAT_004d27a4`); 33000 and up are voices (`DAT_004d27a0`).
@@ -294,6 +362,9 @@ galaxies. `re/verify_preview.py` does the same for the Game Setup preview (6 see
 
 ## Tooling
 - `tools/paxres.py list|export FILE` — dump archives / export PNGs (pure Python).
+- `re/ghidra/DecompList.java` — decompile a list of addresses, creating functions where Ghidra had none (used to
+  recover the ~900 methods reachable only through vtables, and `func_0x…` call targets).
+- `re/pax_emu.py` — shared Unicorn harness (heap, imports, file I/O, RNG log). Needs `.venv` with pefile, unicorn.
 - `re/ghidra/ExportDecomp.java` — headless Ghidra script that writes every function's decompilation to one C file:
   ```
   JAVA_HOME=$(brew --prefix openjdk@25)/libexec/openjdk.jdk/Contents/Home \

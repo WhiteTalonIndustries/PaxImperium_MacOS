@@ -121,26 +121,31 @@ void InitPlanet(Planet& p, const Star& star, int slot, const Strings& strings, R
     p.field204 = int(rng.next(5)) + 1;
     p.moons = int(rng.next(uint32_t(p.planetClass)));               // FUN_0046a7d0
     p.atmosphere = p.planetClass == 4 ? 5 : int(rng.next(5));       // FUN_0046a310
-    if (p.atmosphere == 5)                                           // FUN_0046a340
-        p.image = uint32_t((p.temperature > -26 ? 0 : 1000) + 1 + p.planetClass * 100000);
-    else
-        p.image = uint32_t(p.atmosphere * 10000 + 300001);
+    p.image = PlanetImage(p);                                        // FUN_0046a340
     // FUN_00499fc0: random start angle, speed inversely proportional to radius, 30% retrograde.
     p.angle = double(int(rng.next(3600))) * 0.1;
     p.angularSpeed = 50.0 / double(p.orbitRadius);
     if (int(rng.next(100)) < 30) p.angularSpeed = -p.angularSpeed;
-    // FUN_0049a0a0: one step, then the position.
-    p.angle += p.angularSpeed;
-    while (p.angle >= 360.0) p.angle -= 360.0;
-    while (p.angle < 0.0) p.angle += 360.0;
-    const double r = p.angle * kPi * 0.005555555555555556;
-    p.offset = {int(std::cos(r) * p.orbitRadius), int(std::sin(r) * p.orbitRadius)};
+    StepOrbit(p);  // FUN_0049a0a0: one step, then the position
     double sum = 0;
     for (int i = 0; i < p.moons; ++i) sum += double(int(rng.next(3)));
     p.value208 = double(int(rng.next(5)) + 1) + sum;
 }
 
 }  // namespace
+
+uint32_t PlanetImage(const Planet& p) {
+    if (p.atmosphere == 5) return uint32_t((p.temperature > -26 ? 0 : 1000) + 1 + p.planetClass * 100000);
+    return uint32_t(p.atmosphere * 10000 + 300001);
+}
+
+void StepOrbit(Planet& p) {
+    p.angle += p.angularSpeed;
+    while (p.angle >= 360.0) p.angle -= 360.0;
+    while (p.angle < 0.0) p.angle += 360.0;
+    const double r = p.angle * kPi * 0.005555555555555556;
+    p.offset = {int(std::cos(r) * p.orbitRadius), int(std::sin(r) * p.orbitRadius)};
+}
 
 std::vector<Universe::PreviewStar> Universe::Preview(uint32_t seed, Rng& rng) {
     const auto pos = PlaceStars(100, seed, rng);
@@ -225,9 +230,12 @@ Universe Universe::Generate(uint32_t seed, int numStars, const Strings& strings,
             }
         }
     }
-    // FUN_0047a270 sizes each star's gate list by degree; FUN_0047a320 fills A from the back,
-    // B at its first free slot, cross-linked.
-    for (int i = 0; i < n; ++i) u.stars[i].gates.resize(size_t(degree[i]));
+    // FUN_0047a270 sizes each star's gate list by degree (the gate constructor FUN_004a50f0 rolls
+    // its animation frame, rand(45)); FUN_0047a320 fills A from the back, B at its first free slot.
+    for (int i = 0; i < n; ++i) {
+        u.stars[i].gates.resize(size_t(degree[i]));
+        for (Gate& g : u.stars[i].gates) g.frame = int(rng.next(45));
+    }
     std::vector<int> nextFromBack(degree);
     for (size_t k = 0; k < edges.size(); ++k) {
         if (!accepted[k]) continue;

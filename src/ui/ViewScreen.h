@@ -56,6 +56,8 @@ public:
     void play(uint32_t paneId, int startFrame, bool loop);
     void playReverse(uint32_t paneId, int startFrame, bool loop);  // startFrame 0 = last frame
     int frame(uint32_t paneId) const;
+    // Sprite +0x84: added to the image id of every frame (the bridge holograms use +50 when hovered).
+    void setSpriteImageOffset(uint32_t paneId, int offset) { anims_[paneId].imageOffset = offset; }
     void resetSprite(uint32_t paneId) { anims_.erase(paneId); }  // back to rest (frame 0, not drawn)
     // Advance animations; returns ids of sprites that finished this tick.
     std::vector<uint32_t> update(uint64_t ticksMs);
@@ -65,7 +67,7 @@ public:
     void drawDebug(SDL_Renderer* r, const Screen& screen, float textScale);
 
 private:
-    struct Anim { int frame = 0; bool playing = false, reverse = false, loop = false; uint64_t last = 0, seq = 0; };
+    struct Anim { int frame = 0; bool playing = false, reverse = false, loop = false; uint64_t last = 0, seq = 0; int imageOffset = 0; };
     struct PendingSprite { uint64_t seq; int x, y; uint32_t image; };
     void drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, uint64_t ms);
     void drawText(Screen& s, const Pane& p, int x, int y, const std::string& text);

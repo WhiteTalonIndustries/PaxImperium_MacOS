@@ -29,7 +29,9 @@ add_executable(PaxImperia MACOSX_BUNDLE
   src/core/Settings.cpp
   src/game/SpeciesDesign.cpp
   src/game/Universe.cpp
-  src/ui/GalaxyOverview.cpp
+  src/game/Game.cpp
+  src/ui/GalaxyMap.cpp
+  src/ui/BridgeScreen.cpp
   src/media/Movie.mm
   src/media/Music.mm
   src/media/Sound.cpp

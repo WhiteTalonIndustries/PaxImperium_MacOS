@@ -157,7 +157,7 @@ void ViewScreen::drawPanes(Screen& s, std::vector<Pane>& panes, int ox, int oy, 
             // the background (mean colour difference ~7/765), and drawing it would cover neighbours.
             auto it = anims_.find(p.id);
             if (it != anims_.end() && (it->second.playing || it->second.frame != 0))
-                pending_.push_back({it->second.seq, x, y, p.sprite->firstImage + uint32_t(it->second.frame)});
+                pending_.push_back({it->second.seq, x, y, p.sprite->firstImage + uint32_t(it->second.imageOffset + it->second.frame)});
         } else if (auto cd = custom_.find(p.id); cd != custom_.end()) {
             cd->second(s, p, x, y);
         } else if (p.caption) {

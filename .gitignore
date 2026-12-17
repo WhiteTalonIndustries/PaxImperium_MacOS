@@ -25,3 +25,4 @@ re/out/
 *.gpr
 *.rep/
 pax2_decomp.c
+.venv/
